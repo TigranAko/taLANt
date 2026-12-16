@@ -1,0 +1,436 @@
+"""Правила раунда «Змейка: выживание».
+
+Модуль не знает ничего про сеть и браузер: только сетка, змейки, еда,
+столкновения и сжимающаяся безопасная зона. Это позволяет тестировать
+правила отдельно от WebSocket-сервера.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass, field
+from typing import Iterable
+
+GRID_W = 48
+GRID_H = 32
+TICK_RATE = 30
+MOVE_EVERY = 2
+START_LENGTH = 4
+
+FOOD_TARGET_MIN = 4
+FOOD_TARGET_MAX = 7
+
+SHRINK_START = 45.0
+SHRINK_INTERVAL = 8.0
+SHRINK_WARNING = 3.0
+ZONE_MIN_W = 20
+ZONE_MIN_H = 12
+
+TARGET_WINS = 3
+
+DIRECTIONS: dict[str, tuple[int, int]] = {
+    "up": (0, -1),
+    "down": (0, 1),
+    "left": (-1, 0),
+    "right": (1, 0),
+}
+
+DIR_NAMES = {vector: name for name, vector in DIRECTIONS.items()}
+
+# Четыре стартовые площадки по углам: змейки движутся по периметру
+# «по часовой стрелке», поэтому при старте они не летят друг на друга.
+SPAWNS: list[tuple[tuple[int, int], str]] = [
+    ((4, 4), "right"),
+    ((43, 27), "left"),
+    ((43, 4), "down"),
+    ((4, 27), "up"),
+]
+
+
+@dataclass(frozen=True)
+class PlayerSpec:
+    id: str
+    name: str
+    color: str
+
+
+@dataclass
+class Zone:
+    x0: int
+    y0: int
+    x1: int
+    y1: int
+
+    @property
+    def width(self) -> int:
+        return self.x1 - self.x0 + 1
+
+    @property
+    def height(self) -> int:
+        return self.y1 - self.y0 + 1
+
+    def contains(self, x: int, y: int) -> bool:
+        return self.x0 <= x <= self.x1 and self.y0 <= y <= self.y1
+
+    def as_dict(self) -> dict:
+        return {"x0": self.x0, "y0": self.y0, "x1": self.x1, "y1": self.y1}
+
+
+@dataclass
+class Snake:
+    id: str
+    name: str
+    color: str
+    cells: list[tuple[int, int]]
+    direction: str
+    pending: list[str] = field(default_factory=list)
+    alive: bool = True
+    food: int = 0
+    death_cause: str | None = None
+    death_pos: tuple[int, int] | None = None
+
+    @property
+    def head(self) -> tuple[int, int]:
+        return self.cells[0]
+
+    def turn(self, direction: str) -> bool:
+        """Поставить поворот в очередь. Возвращает False для недопустимого."""
+        if not self.alive or direction not in DIRECTIONS:
+            return False
+        if len(self.pending) >= 2:
+            return False
+        reference = self.pending[-1] if self.pending else self.direction
+        if direction == reference:
+            return False
+        dx, dy = DIRECTIONS[direction]
+        rx, ry = DIRECTIONS[reference]
+        if (dx, dy) == (-rx, -ry):
+            return False
+        self.pending.append(direction)
+        return True
+
+
+class Round:
+    """Один раунд до последнего выжившего."""
+
+    def __init__(
+        self,
+        players: Iterable[PlayerSpec],
+        rng: random.Random | None = None,
+        seed: int | None = None,
+    ):
+        self.players = list(players)
+        if not 2 <= len(self.players) <= 4:
+            raise ValueError("В раунде должно быть от 2 до 4 игроков")
+
+        self.rng = rng or random.Random(seed)
+        self.tick = 0
+        self.elapsed = 0.0
+        self.zone = Zone(1, 1, GRID_W - 2, GRID_H - 2)
+        self.next_shrink_at: float | None = SHRINK_START
+        self.finished = False
+        self.winner_ids: list[str] = []
+        self.foods: set[tuple[int, int]] = set()
+        self.events: list[dict] = []
+        self.snakes: list[Snake] = []
+
+        for index, player in enumerate(self.players):
+            (head_x, head_y), direction = SPAWNS[index]
+            dx, dy = DIRECTIONS[direction]
+            cells = [(head_x - dx * i, head_y - dy * i) for i in range(START_LENGTH)]
+            self.snakes.append(
+                Snake(
+                    id=player.id,
+                    name=player.name,
+                    color=player.color,
+                    cells=cells,
+                    direction=direction,
+                )
+            )
+
+        self._replenish_food()
+
+    # ------------------------------------------------------------------
+    # Публичный API
+    # ------------------------------------------------------------------
+    def snake_by_id(self, player_id: str) -> Snake | None:
+        for snake in self.snakes:
+            if snake.id == player_id:
+                return snake
+        return None
+
+    def alive_snakes(self) -> list[Snake]:
+        return [snake for snake in self.snakes if snake.alive]
+
+    def set_direction(self, player_id: str, direction: str) -> bool:
+        snake = self.snake_by_id(player_id)
+        if snake is None:
+            return False
+        return snake.turn(direction)
+
+    def remove_player(self, player_id: str, cause: str = "left") -> None:
+        """Убрать змейку из активного раунда (выход игрока)."""
+        snake = self.snake_by_id(player_id)
+        if snake is not None and snake.alive:
+            self._kill(snake, cause)
+            self._replenish_food()
+            self._check_finished()
+
+    def step(self) -> None:
+        """Продвинуть симуляцию на один тик 1/30 секунды."""
+        if self.finished:
+            return
+
+        self.tick += 1
+        self.elapsed = self.tick / TICK_RATE
+        self.events = []
+
+        self._update_zone()
+        self._check_finished()
+        if self.finished:
+            return
+
+        if self.tick % MOVE_EVERY == 0:
+            self._move()
+
+    # ------------------------------------------------------------------
+    # Внутренняя логика
+    # ------------------------------------------------------------------
+    @property
+    def warning(self) -> bool:
+        return (
+            not self.finished
+            and self.next_shrink_at is not None
+            and 0 < self.next_shrink_at - self.elapsed <= SHRINK_WARNING
+        )
+
+    def _can_shrink(self) -> bool:
+        return self.zone.width > ZONE_MIN_W or self.zone.height > ZONE_MIN_H
+
+    def _update_zone(self) -> None:
+        if self.next_shrink_at is None or self.elapsed + 1e-9 < self.next_shrink_at:
+            return
+
+        if not self._can_shrink():
+            self.next_shrink_at = None
+            return
+
+        if self.zone.width > ZONE_MIN_W:
+            self.zone.x0 += 1
+            self.zone.x1 -= 1
+        if self.zone.height > ZONE_MIN_H:
+            self.zone.y0 += 1
+            self.zone.y1 -= 1
+
+        self.next_shrink_at += SHRINK_INTERVAL
+        self.events.append({"type": "shrink", "zone": self.zone.as_dict()})
+        self.foods = {pos for pos in self.foods if self.zone.contains(*pos)}
+
+        for snake in self.alive_snakes():
+            if any(not self.zone.contains(x, y) for x, y in snake.cells):
+                self._kill(snake, "zone")
+
+        self._replenish_food()
+
+    def _move(self) -> None:
+        alive = self.alive_snakes()
+        if not alive:
+            return
+
+        for snake in alive:
+            if snake.pending:
+                direction = snake.pending.pop(0)
+                dx, dy = DIRECTIONS[direction]
+                rx, ry = DIRECTIONS[snake.direction]
+                # На всякий случай не даём развернуться даже при повреждённой
+                # очереди.
+                if (dx, dy) != (-rx, -ry):
+                    snake.direction = direction
+
+        new_heads: dict[str, tuple[int, int]] = {}
+        eating: dict[str, bool] = {}
+        for snake in alive:
+            dx, dy = DIRECTIONS[snake.direction]
+            head = (snake.head[0] + dx, snake.head[1] + dy)
+            new_heads[snake.id] = head
+            eating[snake.id] = head in self.foods
+
+        new_bodies: dict[str, list[tuple[int, int]]] = {}
+        for snake in alive:
+            # При росте хвост остаётся на месте, иначе он освобождается.
+            tail = snake.cells if eating[snake.id] else snake.cells[:-1]
+            new_bodies[snake.id] = [new_heads[snake.id], *tail]
+
+        deaths: dict[str, str] = {}
+
+        # Стены и сжимающаяся зона.
+        for snake in alive:
+            x, y = new_heads[snake.id]
+            if not self.zone.contains(x, y):
+                inside_arena = 0 <= x < GRID_W and 0 <= y < GRID_H
+                deaths[snake.id] = "zone" if inside_arena else "wall"
+
+        # Лоб в лоб: две головы в одной клетке.
+        head_cells: dict[tuple[int, int], list[Snake]] = {}
+        for snake in alive:
+            head_cells.setdefault(new_heads[snake.id], []).append(snake)
+        for group in head_cells.values():
+            if len(group) > 1:
+                for snake in group:
+                    deaths.setdefault(snake.id, "head-on")
+
+        # Голова в чужое или своё тело. Проверяем все новые тела одновременно,
+        # поэтому обмен клетками двумя встречными змейками тоже считается
+        # столкновением.
+        for snake in alive:
+            head = new_heads[snake.id]
+            if head in new_bodies[snake.id][1:]:
+                deaths.setdefault(snake.id, "body")
+            for other in alive:
+                if other.id == snake.id:
+                    continue
+                if head in new_bodies[other.id]:
+                    deaths.setdefault(snake.id, "body")
+
+        # Встречные змейки могут поменяться клетками за один тик. Для игроков
+        # это выглядит как столкновение «лоб в лоб», а не как безобидный обмен.
+        for index, first in enumerate(alive):
+            for second in alive[index + 1 :]:
+                if (
+                    new_heads[first.id] == second.head
+                    and new_heads[second.id] == first.head
+                ):
+                    deaths[first.id] = "head-on"
+                    deaths[second.id] = "head-on"
+
+        for snake in alive:
+            cause = deaths.get(snake.id)
+            if cause is not None:
+                self._kill(snake, cause)
+
+        # Выжившие занимают новые клетки и только они получают еду.
+        for snake in alive:
+            if not snake.alive:
+                continue
+            snake.cells = new_bodies[snake.id]
+            if eating[snake.id]:
+                self.foods.discard(new_heads[snake.id])
+                snake.food += 1
+                self.events.append(
+                    {
+                        "type": "eat",
+                        "id": snake.id,
+                        "x": new_heads[snake.id][0],
+                        "y": new_heads[snake.id][1],
+                        "color": snake.color,
+                    }
+                )
+
+        self._replenish_food()
+        self._check_finished()
+
+    def _kill(self, snake: Snake, cause: str) -> None:
+        if not snake.alive:
+            return
+        snake.alive = False
+        snake.death_cause = cause
+        snake.death_pos = snake.head
+        self.events.append(
+            {
+                "type": "death",
+                "id": snake.id,
+                "x": snake.head[0],
+                "y": snake.head[1],
+                "color": snake.color,
+                "cause": cause,
+                "cells": [[x, y] for x, y in snake.cells],
+            }
+        )
+
+    def _check_finished(self) -> None:
+        if self.finished:
+            return
+        alive = self.alive_snakes()
+        if len(alive) <= 1:
+            self.finished = True
+            self.winner_ids = [alive[0].id] if alive else []
+
+    def _free_cells(self) -> list[tuple[int, int]]:
+        occupied: set[tuple[int, int]] = set(self.foods)
+        for snake in self.alive_snakes():
+            occupied.update(snake.cells)
+        free: list[tuple[int, int]] = []
+        for y in range(self.zone.y0, self.zone.y1 + 1):
+            for x in range(self.zone.x0, self.zone.x1 + 1):
+                if (x, y) not in occupied:
+                    free.append((x, y))
+        return free
+
+    def _replenish_food(self) -> None:
+        target = max(
+            FOOD_TARGET_MIN,
+            min(FOOD_TARGET_MAX, len(self.alive_snakes()) + 3),
+        )
+        free = self._free_cells()
+        while len(self.foods) < target and free:
+            pos = self.rng.choice(free)
+            free.remove(pos)
+            self.foods.add(pos)
+
+    # ------------------------------------------------------------------
+    # Представление для клиента
+    # ------------------------------------------------------------------
+    def snapshot(self) -> dict:
+        return {
+            "tick": self.tick,
+            "elapsed": round(self.elapsed, 3),
+            "zone": {
+                **self.zone.as_dict(),
+                "nextShrinkIn": (
+                    round(max(0.0, self.next_shrink_at - self.elapsed), 2)
+                    if self.next_shrink_at is not None
+                    else None
+                ),
+                "warning": self.warning,
+            },
+            "foods": [[x, y] for x, y in sorted(self.foods)],
+            "snakes": [
+                {
+                    "id": snake.id,
+                    "name": snake.name,
+                    "color": snake.color,
+                    "cells": (
+                        [[x, y] for x, y in snake.cells] if snake.alive else []
+                    ),
+                    "dir": snake.direction,
+                    "alive": snake.alive,
+                    "food": snake.food,
+                    "deathCause": snake.death_cause,
+                }
+                for snake in self.snakes
+            ],
+            "events": self.events,
+            "finished": self.finished,
+            "winners": list(self.winner_ids),
+        }
+
+    def standings(self) -> list[dict]:
+        ordered = sorted(
+            self.snakes,
+            key=lambda snake: (
+                not snake.alive,
+                -snake.food,
+                snake.name.casefold(),
+            ),
+        )
+        return [
+            {
+                "id": snake.id,
+                "name": snake.name,
+                "color": snake.color,
+                "alive": snake.alive,
+                "food": snake.food,
+                "deathCause": snake.death_cause,
+            }
+            for snake in ordered
+        ]

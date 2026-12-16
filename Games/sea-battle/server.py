@@ -1,0 +1,889 @@
+#!/usr/bin/env python3
+"""Морской бой по локальной сети.
+
+Сервер на стандартной библиотеке Python: раздаёт index.html, хранит одну
+партию на двух игроков и обновляет клиентов через длинный HTTP-опрос.
+Внешние библиотеки и интернет не нужны.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import secrets
+import socket
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+BOARD_SIZE = 10
+CELL_COUNT = BOARD_SIZE * BOARD_SIZE
+FLEET_SPEC = (4, 3, 3, 2, 2, 2, 1, 1, 1, 1)
+WAIT_SECONDS = 15.0
+ONLINE_TTL = 25.0
+MAX_LOG = 40
+MAX_BODY = 64 * 1024
+
+
+class GameError(Exception):
+    """Ошибка игрового действия с HTTP-статусом для ответа клиенту."""
+
+    def __init__(self, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+def normalize_name(raw: Any) -> str:
+    if not isinstance(raw, str):
+        raise GameError("Введите имя игрока")
+    name = " ".join(raw.split())
+    if not name:
+        raise GameError("Введите имя игрока")
+    if len(name) > 20:
+        raise GameError("Имя должно быть не длиннее 20 символов")
+    return name
+
+
+def rc(cell: int) -> tuple[int, int]:
+    return divmod(cell, BOARD_SIZE)
+
+
+def cell_id(row: int, col: int) -> int:
+    return row * BOARD_SIZE + col
+
+
+def neighbors(cell: int) -> list[int]:
+    row, col = rc(cell)
+    result: list[int] = []
+    for dr in (-1, 0, 1):
+        for dc in (-1, 0, 1):
+            if dr == 0 and dc == 0:
+                continue
+            nr, nc = row + dr, col + dc
+            if 0 <= nr < BOARD_SIZE and 0 <= nc < BOARD_SIZE:
+                result.append(cell_id(nr, nc))
+    return result
+
+
+def validate_fleet(raw: Any) -> list[list[int]]:
+    """Проверяет расстановку и возвращает канонический список кораблей.
+
+    Правила: 10 кораблей (4, 3, 3, 2, 2, 2, 1, 1, 1, 1), каждый — прямой
+    горизонтальный или вертикальный отрезок, корабли не пересекаются и не
+    соприкасаются даже углами.
+    """
+    if not isinstance(raw, list) or len(raw) != len(FLEET_SPEC):
+        raise GameError("Нужно расставить ровно 10 кораблей")
+
+    ships: list[list[int]] = []
+    occupied: set[int] = set()
+
+    for ship in raw:
+        if not isinstance(ship, list) or not 1 <= len(ship) <= 4:
+            raise GameError("Некорректный размер корабля")
+
+        cells: list[int] = []
+        for cell in ship:
+            if (
+                isinstance(cell, bool)
+                or not isinstance(cell, int)
+                or not 0 <= cell < CELL_COUNT
+            ):
+                raise GameError("Клетка корабля вне поля")
+            cells.append(cell)
+
+        if len(set(cells)) != len(cells):
+            raise GameError("Клетки корабля повторяются")
+        if occupied.intersection(cells):
+            raise GameError("Корабли пересекаются")
+        occupied.update(cells)
+
+        coords = sorted(rc(cell) for cell in cells)
+        rows = {row for row, _ in coords}
+        cols = {col for _, col in coords}
+        if len(rows) == 1:
+            line = sorted(col for _, col in coords)
+            if line != list(range(line[0], line[0] + len(line))):
+                raise GameError("Клетки корабля должны идти подряд")
+        elif len(cols) == 1:
+            line = sorted(row for row, _ in coords)
+            if line != list(range(line[0], line[0] + len(line))):
+                raise GameError("Клетки корабля должны идти подряд")
+        else:
+            raise GameError("Корабль должен быть прямым")
+
+        ships.append(sorted(cells))
+
+    sizes = sorted(len(ship) for ship in ships)
+    if sizes != sorted(FLEET_SPEC):
+        raise GameError(
+            "Нужен флот: 1×4, 2×3, 3×2 и 4×1 корабля"
+        )
+
+    for first in range(len(ships)):
+        for second in range(first + 1, len(ships)):
+            for a in ships[first]:
+                ar, ac = rc(a)
+                for b in ships[second]:
+                    br, bc = rc(b)
+                    if abs(ar - br) <= 1 and abs(ac - bc) <= 1:
+                        raise GameError("Корабли не должны касаться друг друга")
+
+    return ships
+
+
+@dataclass
+class Player:
+    token: str
+    name: str
+    seat: int
+    online_until: float = 0.0
+    ready: bool = False
+    fleet: list[list[int]] = field(default_factory=list)
+    ship_by_cell: dict[int, int] = field(default_factory=dict)
+    sunk: list[bool] = field(default_factory=list)
+
+    def set_fleet(self, fleet: list[list[int]]) -> None:
+        self.fleet = [list(ship) for ship in fleet]
+        self.ship_by_cell = {}
+        for index, ship in enumerate(self.fleet):
+            for cell in ship:
+                self.ship_by_cell[cell] = index
+        self.sunk = [False] * len(self.fleet)
+
+    def clear_fleet(self) -> None:
+        self.ready = False
+        self.fleet = []
+        self.ship_by_cell = {}
+        self.sunk = []
+
+
+class Game:
+    """Состояние одной партии на двух игроков.
+
+    Все публичные методы потокобезопасны. Состояние для клиента всегда
+    сериализуется под замком и не содержит чужих непотопленных кораблей.
+    """
+
+    def __init__(self) -> None:
+        self.cv = threading.Condition(threading.RLock())
+        self.version = 0
+        self.round = 0
+        self.seats: list[Player | None] = [None, None]
+        self.phase = "waiting"  # waiting | placement | battle | finished
+        self.turn: int | None = None
+        self.result: dict[str, Any] | None = None
+        self.rematch: set[int] = set()
+        self.shots: dict[int, set[int]] = {0: set(), 1: set()}
+        self.log: list[dict[str, Any]] = []
+
+    # ---- служебные методы (вызываются под замком) ----
+
+    def _bump(self) -> None:
+        self.version += 1
+        self.cv.notify_all()
+
+    def _reset_round(self) -> None:
+        self.round += 1
+        self.turn = None
+        self.result = None
+        self.rematch.clear()
+        self.shots = {0: set(), 1: set()}
+        self.log = []
+        for player in self.seats:
+            if player is not None:
+                player.clear_fleet()
+
+    def _is_online(self, player: Player | None, now: float) -> bool:
+        return player is not None and now < player.online_until
+
+    def _touch(self, player: Player, now: float | None = None) -> None:
+        player.online_until = (time.monotonic() if now is None else now) + ONLINE_TTL
+
+    def _require(self, token: str | None) -> tuple[int, Player]:
+        if token:
+            for player in self.seats:
+                if player is not None and player.token == token:
+                    return player.seat, player
+        raise GameError("Сессия не найдена. Войдите заново.", 401)
+
+    def _find_by_token(self, token: str) -> Player | None:
+        for player in self.seats:
+            if player is not None and player.token == token:
+                return player
+        return None
+
+    # ---- сериализация ----
+
+    def _public_player(self, player: Player | None, now: float) -> dict[str, Any] | None:
+        if player is None:
+            return None
+        return {
+            "seat": player.seat,
+            "name": player.name,
+            "online": self._is_online(player, now),
+            "ready": player.ready,
+            "placed": bool(player.fleet),
+        }
+
+    def _serialize(self, seat: int, now: float) -> dict[str, Any]:
+        player = self.seats[seat]
+        opponent = self.seats[1 - seat]
+        if player is None:
+            raise GameError("Сессия не найдена. Войдите заново.", 401)
+
+        finished = self.phase == "finished"
+
+        # Моё поле: сюда стрелял соперник.
+        incoming = sorted(self.shots[seat])
+        own_cells = set(player.ship_by_cell)
+        own_hits = [cell for cell in incoming if cell in own_cells]
+        own_misses = [cell for cell in incoming if cell not in own_cells]
+
+        # Поле соперника: сюда стрелял я.
+        enemy_shots = sorted(self.shots[1 - seat])
+        enemy_cells = set(opponent.ship_by_cell) if opponent is not None else set()
+        enemy_hits = [cell for cell in enemy_shots if cell in enemy_cells]
+        enemy_misses = [cell for cell in enemy_shots if cell not in enemy_cells]
+        enemy_sunk = (
+            [list(ship) for ship, is_sunk in zip(opponent.fleet, opponent.sunk) if is_sunk]
+            if opponent is not None
+            else []
+        )
+        enemy_fleet = (
+            [list(ship) for ship in opponent.fleet]
+            if finished and opponent is not None
+            else []
+        )
+
+        turn: str | None = None
+        if self.phase == "battle" and self.turn is not None:
+            turn = "you" if self.turn == seat else "opponent"
+
+        result: dict[str, Any] | None = None
+        winner: str | None = None
+        if self.result is not None:
+            result = {
+                "winner_name": self.result["winner_name"],
+                "loser_name": self.result["loser_name"],
+                "reason": self.result["reason"],
+                "you_won": self.result["winner"] == seat,
+            }
+            if self.result["winner"] is not None:
+                winner = "you" if self.result["winner"] == seat else "opponent"
+
+        can_rematch = bool(
+            finished
+            and self.result is not None
+            and self.result["reason"] == "victory"
+            and opponent is not None
+        )
+
+        can_release = False
+        if finished:
+            can_release = True
+        elif self.phase in ("placement", "battle") and opponent is not None:
+            # Освободить место можно, только если соперник пропал из сети.
+            can_release = not self._is_online(opponent, now)
+
+        log = [
+            {
+                "by": "you" if entry["by"] == seat else "opponent",
+                "cell": entry["cell"],
+                "result": entry["result"],
+            }
+            for entry in self.log[-24:]
+        ]
+
+        return {
+            "version": self.version,
+            "round": self.round,
+            "phase": self.phase,
+            "you": {"seat": seat, "name": player.name, "ready": player.ready},
+            "players": [
+                self._public_player(self.seats[0], now),
+                self._public_player(self.seats[1], now),
+            ],
+            "opponent": self._public_player(opponent, now),
+            "turn": turn,
+            "winner": winner,
+            "result": result,
+            "can_rematch": can_rematch,
+            "can_release_opponent": can_release,
+            "rematch": {
+                "you": seat in self.rematch,
+                "opponent": (1 - seat) in self.rematch,
+            },
+            "boards": {
+                "own": {
+                    "fleet": [list(ship) for ship in player.fleet],
+                    "sunk": list(player.sunk),
+                    "hits": own_hits,
+                    "misses": own_misses,
+                },
+                "enemy": {
+                    "hits": enemy_hits,
+                    "misses": enemy_misses,
+                    "sunk": enemy_sunk,
+                    "fleet": enemy_fleet,
+                },
+            },
+            "log": log,
+        }
+
+    # ---- API ----
+
+    def join(self, name: Any, token: str | None = None) -> dict[str, Any]:
+        with self.cv:
+            now = time.monotonic()
+
+            if token:
+                existing = self._find_by_token(token)
+                if existing is not None:
+                    was_online = self._is_online(existing, now)
+                    self._touch(existing, now)
+                    if not was_online:
+                        self._bump()
+                    return {
+                        "token": existing.token,
+                        "state": self._serialize(existing.seat, now),
+                    }
+
+            clean_name = normalize_name(name)
+            free_seat = next((i for i, p in enumerate(self.seats) if p is None), None)
+            if free_seat is None:
+                raise GameError("Стол уже занят: играют два игрока", 409)
+
+            joining_first = self.seats[0] is None and self.seats[1] is None
+            new_player = Player(
+                token=secrets.token_urlsafe(24),
+                name=clean_name,
+                seat=free_seat,
+                online_until=now + ONLINE_TTL,
+            )
+
+            if joining_first:
+                # Первый игрок: новая партия, ждём второго.
+                self.seats[free_seat] = new_player
+                self._reset_round()
+                self.phase = "waiting"
+            else:
+                # Второй игрок: начинаем новый раунд с расстановки.
+                other_seat = 1 - free_seat
+                other = self.seats[other_seat]
+                self.seats[free_seat] = new_player
+                self._reset_round()
+                self.phase = "placement"
+                if other is not None:
+                    # Вернувшийся соперник тоже считается в сети.
+                    self._touch(other, now)
+
+            self._bump()
+            return {
+                "token": new_player.token,
+                "state": self._serialize(new_player.seat, now),
+            }
+
+    def wait_state(
+        self, token: str | None, since: int = -1, timeout: float = WAIT_SECONDS
+    ) -> dict[str, Any]:
+        with self.cv:
+            seat, player = self._require(token)
+            now = time.monotonic()
+            self._touch(player, now)
+            deadline = now + max(0.0, timeout)
+
+            while True:
+                # Игрока могли освободить, пока мы ждали изменения.
+                current = self.seats[seat]
+                if current is None or current.token != token:
+                    raise GameError("Сессия не найдена. Войдите заново.", 401)
+                if self.version != since:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self.cv.wait(remaining)
+
+            now = time.monotonic()
+            self._touch(player, now)
+            return self._serialize(seat, now)
+
+    def place_fleet(self, token: str | None, fleet: Any) -> dict[str, Any]:
+        with self.cv:
+            now = time.monotonic()
+            seat, player = self._require(token)
+            self._touch(player, now)
+
+            if self.phase != "placement":
+                raise GameError("Сейчас нельзя менять расстановку", 409)
+            if player.ready:
+                raise GameError("Расстановка уже подтверждена", 409)
+
+            fleet_check = validate_fleet(fleet)
+            player.set_fleet(fleet_check)
+            player.ready = True
+
+            opponent = self.seats[1 - seat]
+            if opponent is not None and opponent.ready:
+                self.phase = "battle"
+                self.turn = secrets.randbelow(2)
+                self.shots = {0: set(), 1: set()}
+                self.log = []
+                self.result = None
+                self.rematch.clear()
+
+            self._bump()
+            return self._serialize(seat, now)
+
+    def shot(self, token: str | None, cell: Any) -> dict[str, Any]:
+        with self.cv:
+            now = time.monotonic()
+            seat, player = self._require(token)
+            self._touch(player, now)
+
+            if self.phase != "battle":
+                raise GameError("Сейчас идёт не бой", 409)
+            if self.turn != seat:
+                raise GameError("Сейчас ход соперника", 409)
+            if (
+                isinstance(cell, bool)
+                or not isinstance(cell, int)
+                or not 0 <= cell < CELL_COUNT
+            ):
+                raise GameError("Некорректная клетка")
+            if self.turn is None:
+                raise GameError("Сейчас идёт не бой", 409)
+
+            target_seat = 1 - seat
+            opponent = self.seats[target_seat]
+            if opponent is None:
+                raise GameError("Соперник не найден", 409)
+            if cell in self.shots[target_seat]:
+                raise GameError("В эту клетку уже стреляли", 409)
+
+            target_shots = self.shots[target_seat]
+            target_shots.add(cell)
+
+            ship_index = opponent.ship_by_cell.get(cell)
+            if ship_index is None:
+                outcome = "miss"
+                self.turn = target_seat
+            else:
+                ship = opponent.fleet[ship_index]
+                if all(ship_cell in target_shots for ship_cell in ship):
+                    outcome = "sunk"
+                    opponent.sunk[ship_index] = True
+                    # Классическое правило: вокруг потопленного корабля
+                    # клетки автоматически считаются обстрелянными.
+                    for ship_cell in ship:
+                        for around in neighbors(ship_cell):
+                            if around not in opponent.ship_by_cell:
+                                target_shots.add(around)
+                else:
+                    outcome = "hit"
+
+                if all(opponent.sunk):
+                    self.phase = "finished"
+                    self.result = {
+                        "winner": seat,
+                        "winner_name": player.name,
+                        "loser_name": opponent.name,
+                        "reason": "victory",
+                    }
+                    self.turn = None
+                    self.rematch.clear()
+
+            self.log.append({"by": seat, "cell": cell, "result": outcome})
+            if len(self.log) > MAX_LOG:
+                self.log = self.log[-MAX_LOG:]
+
+            self._bump()
+            return self._serialize(seat, now)
+
+    def request_rematch(self, token: str | None) -> dict[str, Any]:
+        with self.cv:
+            now = time.monotonic()
+            seat, player = self._require(token)
+            self._touch(player, now)
+
+            if self.phase != "finished" or self.result is None:
+                raise GameError("Партия ещё не закончена", 409)
+            if not self._can_rematch_for(seat):
+                raise GameError("Реванш сейчас недоступен", 409)
+
+            self.rematch.add(seat)
+            if len(self.rematch) >= 2:
+                self._reset_round()
+                self.phase = "placement"
+                for other in self.seats:
+                    if other is not None:
+                        self._touch(other, now)
+
+            self._bump()
+            return self._serialize(seat, now)
+
+    def _can_rematch_for(self, seat: int) -> bool:
+        return bool(
+            self.phase == "finished"
+            and self.result is not None
+            and self.result["reason"] == "victory"
+            and self.seats[1 - seat] is not None
+        )
+
+    def release_opponent(self, token: str | None) -> dict[str, Any]:
+        """Игрок освобождает место соперника.
+
+        В конце партии — «Играть с другим» (соперник возвращается к экрану входа).
+        Во время расстановки или боя — только если соперник не в сети.
+        """
+        with self.cv:
+            now = time.monotonic()
+            seat, player = self._require(token)
+            self._touch(player, now)
+            opponent = self.seats[1 - seat]
+
+            if self.phase == "finished":
+                if opponent is not None:
+                    self.seats[1 - seat] = None
+                self._reset_round()
+                self.phase = "waiting"
+                self._bump()
+                return self._serialize(seat, now)
+
+            if self.phase in ("placement", "battle"):
+                if opponent is None:
+                    raise GameError("Соперник уже отсутствует", 409)
+                if self._is_online(opponent, now):
+                    raise GameError("Соперник ещё в сети", 409)
+
+                self.seats[1 - seat] = None
+                if self.phase == "battle":
+                    self.phase = "finished"
+                    self.turn = None
+                    self.rematch.clear()
+                    self.result = {
+                        "winner": seat,
+                        "winner_name": player.name,
+                        "loser_name": opponent.name,
+                        "reason": "forfeit",
+                    }
+                else:
+                    self._reset_round()
+                    self.phase = "waiting"
+
+                self._bump()
+                return self._serialize(seat, now)
+
+            raise GameError("Сейчас некого освобождать", 409)
+
+    def leave(self, token: str | None) -> dict[str, Any]:
+        """Явный выход игрока. Возвращает состояние для оставшегося клиента
+        (сам вышедший клиент ответ не использует)."""
+        with self.cv:
+            now = time.monotonic()
+            seat, player = self._require(token)
+            opponent = self.seats[1 - seat]
+            phase = self.phase
+
+            self.seats[seat] = None
+            self.rematch.discard(seat)
+
+            if phase == "battle":
+                if opponent is not None:
+                    # Техническое поражение вышедшего.
+                    other_seat = 1 - seat
+                    self.phase = "finished"
+                    self.turn = None
+                    self.rematch.clear()
+                    self.result = {
+                        "winner": other_seat,
+                        "winner_name": opponent.name,
+                        "loser_name": player.name,
+                        "reason": "forfeit",
+                    }
+                else:
+                    self._reset_round()
+                    self.phase = "waiting"
+            elif phase == "placement":
+                self._reset_round()
+                self.phase = "waiting"
+            elif phase == "finished":
+                self.rematch = set()
+                if opponent is None:
+                    self._reset_round()
+                    self.phase = "waiting"
+            else:  # waiting
+                if opponent is None:
+                    self._reset_round()
+                self.phase = "waiting"
+
+            self._bump()
+            if opponent is not None:
+                other_now = time.monotonic()
+                self._touch(opponent, other_now)
+                return self._serialize(opponent.seat, other_now)
+            return {"phase": self.phase, "version": self.version}
+
+
+def asset_path(name: str) -> Path:
+    return Path(__file__).resolve().with_name(name)
+
+
+STATIC_ROUTES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+}
+
+
+class GameHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address: tuple[str, int], game: Game | None = None) -> None:
+        self.game = game if game is not None else Game()
+        super().__init__(address, RequestHandler)
+
+
+class RequestHandler(BaseHTTPRequestHandler):
+    server_version = "SeaBattleLAN/1.0"
+    sys_version = ""
+
+    # Не засоряем консоль построчными логами каждого опроса.
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+    @property
+    def game(self) -> Game:
+        return self.server.game  # type: ignore[attr-defined]
+
+    def _send_json(self, status: int, payload: Any) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _send_file(self, path: Path, content_type: str) -> None:
+        try:
+            body = path.read_bytes()
+        except OSError:
+            self._send_json(500, {"error": f"Файл {path.name} не найден рядом с server.py"})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _token(self) -> str | None:
+        token = self.headers.get("X-Player-Token")
+        return token.strip() if token else None
+
+    def _read_json(self) -> dict[str, Any]:
+        length_header = self.headers.get("Content-Length", "0")
+        try:
+            length = int(length_header)
+        except ValueError:
+            raise GameError("Некорректный Content-Length") from None
+        if length < 0 or length > MAX_BODY:
+            raise GameError("Слишком большой запрос", 413)
+        raw = self.rfile.read(length) if length else b""
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise GameError("Некорректный JSON") from None
+        if not isinstance(data, dict):
+            raise GameError("Ожидался JSON-объект")
+        return data
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path in STATIC_ROUTES:
+            filename, content_type = STATIC_ROUTES[parsed.path]
+            self._send_file(asset_path(filename), content_type)
+            return
+
+        if parsed.path == "/favicon.ico":
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        if parsed.path == "/api/info":
+            urls = list(getattr(self.server, "public_urls", []))
+            self._send_json(200, {"urls": urls})
+            return
+
+        if parsed.path == "/api/state":
+            try:
+                query = parse_qs(parsed.query)
+                since_raw = query.get("since", ["-1"])[0]
+                try:
+                    since = int(since_raw)
+                except ValueError:
+                    since = -1
+                state = self.game.wait_state(self._token(), since)
+            except GameError as error:
+                self._send_json(error.status, {"error": error.message})
+                return
+            self._send_json(200, {"state": state})
+            return
+
+        self._send_json(404, {"error": "Страница не найдена"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        try:
+            data = self._read_json()
+            token = self._token()
+            if parsed.path == "/api/join":
+                result = self.game.join(data.get("name"), token)
+                self._send_json(200, result)
+                return
+            if parsed.path == "/api/place":
+                state = self.game.place_fleet(token, data.get("fleet"))
+                self._send_json(200, {"state": state})
+                return
+            if parsed.path == "/api/shot":
+                state = self.game.shot(token, data.get("cell"))
+                self._send_json(200, {"state": state})
+                return
+            if parsed.path == "/api/rematch":
+                state = self.game.request_rematch(token)
+                self._send_json(200, {"state": state})
+                return
+            if parsed.path == "/api/release-opponent":
+                state = self.game.release_opponent(token)
+                self._send_json(200, {"state": state})
+                return
+            if parsed.path == "/api/leave":
+                result = self.game.leave(token)
+                self._send_json(200, result)
+                return
+            self._send_json(404, {"error": "Метод API не найден"})
+        except GameError as error:
+            self._send_json(error.status, {"error": error.message})
+        except Exception:  # noqa: BLE001 - не роняем сервер из-за одного запроса
+            import traceback
+
+            traceback.print_exc()
+            self._send_json(500, {"error": "Внутренняя ошибка сервера"})
+
+
+def get_local_ips() -> list[str]:
+    """Возвращает вероятные адреса компьютера в локальной сети."""
+    ips: list[str] = []
+
+    def add(ip: str) -> None:
+        if ip and not ip.startswith("127.") and not ip.startswith("169.254."):
+            if ip not in ips:
+                ips.append(ip)
+
+    # Адрес интерфейса, через который идёт маршрут по умолчанию.
+    # UDP-connect не отправляет пакетов и работает без интернета.
+    for probe in ("10.255.255.255", "192.168.0.1", "172.16.0.1"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.connect((probe, 1))
+                add(sock.getsockname()[0])
+        except OSError:
+            pass
+
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            add(info[4][0])
+    except OSError:
+        pass
+
+    return ips
+
+
+def create_server(
+    host: str = "0.0.0.0", port: int = 8000, game: Game | None = None
+) -> GameHTTPServer:
+    server = GameHTTPServer((host, port), game)
+    actual_port = server.server_address[1]
+    if host in ("0.0.0.0", ""):
+        server.public_urls = [f"http://{ip}:{actual_port}" for ip in get_local_ips()]  # type: ignore[attr-defined]
+    else:
+        server.public_urls = [f"http://{host}:{actual_port}"]  # type: ignore[attr-defined]
+    return server
+
+
+def print_banner(host: str, port: int) -> None:
+    print()
+    print("=" * 58)
+    print("  ⚓  МОРСКОЙ БОЙ — игра по локальной сети")
+    print("=" * 58)
+    print(f"  На этом компьютере:  http://localhost:{port}")
+    if host in ("0.0.0.0", ""):
+        ips = get_local_ips()
+        if ips:
+            print("  Для телефонов и других компьютеров в той же сети:")
+            for ip in ips:
+                print(f"    http://{ip}:{port}")
+        else:
+            print("  Не удалось определить адрес в локальной сети.")
+            print("  Узнайте IP компьютера в настройках сети и добавьте :%d" % port)
+    else:
+        print(f"  Адрес сервера:       http://{host}:{port}")
+    print()
+    print("  Интернет не нужен. Оба игрока открывают адрес в браузере.")
+    print("  Если страница не открывается с другого устройства,")
+    print(f"  разрешите входящие подключения на порт {port} в брандмауэре.")
+    print("  Остановка сервера: Ctrl+C")
+    print("=" * 58)
+    print(flush=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Морской бой по локальной сети")
+    parser.add_argument("--host", default="0.0.0.0", help="адрес прослушивания (по умолчанию 0.0.0.0)")
+    parser.add_argument("--port", type=int, default=8000, help="порт (по умолчанию 8000)")
+    args = parser.parse_args(argv)
+
+    if not 1 <= args.port <= 65535:
+        print("Ошибка: порт должен быть от 1 до 65535", file=sys.stderr)
+        return 2
+
+    try:
+        server = create_server(args.host, args.port)
+    except OSError as error:
+        print(f"Не удалось запустить сервер на {args.host}:{args.port}: {error}", file=sys.stderr)
+        print("Возможно, порт уже занят. Попробуйте: python3 server.py --port 8080", file=sys.stderr)
+        return 1
+
+    print_banner(args.host, args.port)
+    try:
+        server.serve_forever(poll_interval=0.25)
+    except KeyboardInterrupt:
+        print("\nСервер остановлен.")
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

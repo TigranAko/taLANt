@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071017">
+  <title>Змейка: Выживание — LAN</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="app">
+    <canvas id="arena" aria-label="Игровое поле"></canvas>
+    <div class="scanlines" aria-hidden="true"></div>
+
+    <header id="hud" class="hidden">
+      <div class="hud-bar">
+        <div class="hud-left">
+          <div class="mini-brand">SNAKE<span>//</span>SURVIVAL</div>
+          <div class="hud-chip" id="hud-room">КОМНАТА —</div>
+        </div>
+        <div class="hud-center">
+          <div class="hud-round" id="hud-round">РАУНД 1</div>
+          <div class="hud-zone" id="hud-zone">ЗОНА СТАБИЛЬНА</div>
+          <div class="zone-warning hidden" id="zone-warning">ЗОНА СЖИМАЕТСЯ</div>
+        </div>
+        <div class="hud-right">
+          <div class="ping-pill" id="ping-pill"><span></span><b>—</b></div>
+          <button class="icon-btn" id="sound-btn" title="Звук" aria-label="Включить или выключить звук">🔊</button>
+          <button class="icon-btn leave" id="hud-leave" title="Выйти" aria-label="Выйти из комнаты">×</button>
+        </div>
+      </div>
+      <aside id="scoreboard" class="scoreboard" aria-label="Счёт игроков"></aside>
+      <div id="round-banner" class="round-banner hidden"></div>
+    </header>
+
+    <div id="screen-home" class="screen">
+      <div class="home-wrap">
+        <div class="logo-block">
+          <div class="eyebrow">ЛОКАЛЬНАЯ СЕТЬ · 2–4 ИГРОКА</div>
+          <h1><span>ЗМЕЙКА</span><em>ВЫЖИВАНИЕ</em></h1>
+          <p class="tagline">Собирайте еду, растите и не подставляйте хвост. Последняя змейка забирает раунд.</p>
+        </div>
+
+        <div class="panel home-panel">
+          <label class="field-label" for="name-input">Ваше имя</label>
+          <input id="name-input" class="text-input" type="text" maxlength="16" autocomplete="nickname" placeholder="Например, Ара">
+
+          <label class="field-label" for="room-name-input">Название комнаты</label>
+          <input id="room-name-input" class="text-input" type="text" maxlength="24" autocomplete="off" placeholder="Например, Финал">
+
+          <button id="create-btn" class="btn primary wide">Создать комнату</button>
+
+          <div class="rooms-block">
+            <div class="rooms-head">
+              <span class="rooms-title">Открытые комнаты</span>
+              <span id="rooms-count" class="rooms-count">0</span>
+            </div>
+            <div id="rooms-list" class="rooms-list" aria-live="polite"></div>
+          </div>
+
+          <details class="code-join">
+            <summary>Войти по коду</summary>
+            <div class="join-row">
+              <input id="room-input" class="text-input code-input" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="A7K2">
+              <button id="join-btn" class="btn">Войти</button>
+            </div>
+          </details>
+
+          <p id="home-error" class="error" role="alert"></p>
+          <div class="server-line">
+            <span class="status-dot" id="server-dot"></span>
+            <span id="server-status">Подключение к серверу…</span>
+          </div>
+        </div>
+
+        <div class="home-foot">
+          <span class="key">1</span> запустите <code>python3 server.py</code>
+          <span class="key">2</span> откройте адрес на телефонах
+          <span class="key">3</span> играйте без интернета
+        </div>
+      </div>
+    </div>
+
+    <div id="screen-lobby" class="screen hidden">
+      <div class="panel lobby-panel">
+        <div class="lobby-head">
+          <div>
+            <div class="eyebrow" id="lobby-name">КОМНАТА</div>
+            <div class="room-code" id="lobby-code">----</div>
+          </div>
+          <button id="copy-link" class="btn small">Скопировать ссылку</button>
+        </div>
+        <div class="lobby-sub">Матч до <b>3</b> побед · 2–4 игрока</div>
+
+        <div id="lobby-players" class="players-grid"></div>
+        <p id="lobby-hint" class="lobby-hint"></p>
+
+        <div class="lobby-actions">
+          <button id="ready-btn" class="btn primary">Готов</button>
+          <button id="lobby-leave" class="btn ghost">Выйти</button>
+        </div>
+        <div class="lobby-tip">Когда все игроки готовы, отсчёт начнётся автоматически.</div>
+      </div>
+    </div>
+
+    <div id="screen-result" class="screen hidden">
+      <div class="panel result-panel">
+        <div class="eyebrow" id="result-kicker">РАУНД 1</div>
+        <h2 id="result-title">Победа</h2>
+        <p id="result-subtitle" class="result-subtitle"></p>
+        <div id="result-table" class="result-table"></div>
+        <p id="result-ready-note" class="lobby-hint"></p>
+        <div class="lobby-actions">
+          <button id="result-ready" class="btn primary">Готов к следующему раунду</button>
+          <button id="result-leave" class="btn ghost">Выйти</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="countdown-overlay" class="overlay hidden" aria-live="polite">
+      <div class="countdown-kicker" id="countdown-kicker">ПРИГОТОВЬТЕСЬ</div>
+      <div class="countdown-number" id="countdown-number">3</div>
+      <div class="countdown-note">Поворот — стрелки, WASD, свайп или джойстик</div>
+    </div>
+
+    <div id="disconnect-overlay" class="overlay hidden">
+      <div class="disconnect-card">
+        <div class="disconnect-icon">⌁</div>
+        <h2>Связь потеряна</h2>
+        <p id="disconnect-text">Переподключаемся к комнате…</p>
+        <button id="disconnect-leave" class="btn ghost">Выйти в меню</button>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status"></div>
+
+    <div id="dpad" class="dpad hidden" aria-label="Управление">
+      <button class="dpad-btn up" data-dir="up" aria-label="Вверх">▲</button>
+      <button class="dpad-btn left" data-dir="left" aria-label="Влево">◀</button>
+      <button class="dpad-btn down" data-dir="down" aria-label="Вниз">▼</button>
+      <button class="dpad-btn right" data-dir="right" aria-label="Вправо">▶</button>
+      <div class="dpad-center"></div>
+    </div>
+  </div>
+
+  <script src="/game.js"></script>
+</body>
+</html>

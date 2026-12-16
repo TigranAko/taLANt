@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071523">
+  <meta name="description" content="Морской бой для двоих по локальной сети: без интернета, регистрации и установки.">
+  <title>Морской бой — локальная сеть</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body data-screen="entry">
+  <header class="topbar" id="topbar" hidden>
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.1"/><path d="M12 7.1V21M5 11h14M4 14.5a8 8 0 0 0 16 0"/></svg>
+        </span>
+        <span class="brand-name">Морской бой</span>
+      </div>
+      <div class="topbar-actions">
+        <span class="net-status" id="net-status" role="status" aria-live="polite">
+          <span class="net-dot" aria-hidden="true"></span>
+          <span id="net-text">В сети</span>
+        </span>
+        <button class="icon-btn" id="sound-toggle" type="button" aria-label="Выключить звук" title="Звук"></button>
+        <button class="btn btn-small btn-ghost" id="btn-leave" type="button">Выйти</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ЭКРАН ВХОДА -->
+    <section class="screen entry-screen" id="screen-entry">
+      <div class="entry-shell">
+        <div class="entry-hero">
+          <span class="hero-badge">Локальная сеть · без интернета</span>
+          <h1 class="hero-title">Морской <span>бой</span></h1>
+          <p class="hero-lead">Классическая дуэль на поле 10×10 для двоих. Один запускает сервер, второй заходит с телефона или ноутбука по общему Wi‑Fi.</p>
+          <div class="hero-art" aria-hidden="true">
+            <svg viewBox="0 0 420 210" role="presentation">
+              <defs>
+                <linearGradient id="seaGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#1b5a70"/><stop offset="1" stop-color="#0c2b43"/>
+                </linearGradient>
+                <radialGradient id="radarGlow">
+                  <stop offset="0" stop-color="#43d6c5" stop-opacity=".42"/><stop offset="1" stop-color="#43d6c5" stop-opacity="0"/>
+                </radialGradient>
+                <pattern id="gridPat" width="22" height="22" patternUnits="userSpaceOnUse">
+                  <path d="M22 0H0V22" fill="none" stroke="#86c9dd" stroke-opacity=".18"/>
+                </pattern>
+              </defs>
+              <circle cx="320" cy="92" r="105" fill="url(#radarGlow)"/>
+              <g fill="none" stroke="#69d9cf" stroke-opacity=".28">
+                <circle cx="320" cy="92" r="38"/><circle cx="320" cy="92" r="70"/><circle cx="320" cy="92" r="100"/>
+                <path d="M320 2v180M230 92h180" stroke-opacity=".15"/>
+              </g>
+              <path d="M320 92L390 36A95 95 0 0 0 320 0Z" fill="#43d6c5" opacity=".16"/>
+              <circle cx="356" cy="66" r="4" fill="#ffd166"/><circle cx="286" cy="116" r="3" fill="#ff8b6b"/>
+              <g transform="translate(36 42) rotate(-5 100 78)">
+                <rect width="184" height="156" rx="16" fill="#0c2a43" stroke="#7ac6d9" stroke-opacity=".3"/>
+                <rect x="14" y="14" width="156" height="128" rx="6" fill="url(#seaGrad)"/>
+                <rect x="14" y="14" width="156" height="128" rx="6" fill="url(#gridPat)"/>
+                <g fill="#59d8c9">
+                  <rect x="36" y="36" width="44" height="20" rx="5"/><rect x="80" y="36" width="22" height="20" rx="5"/>
+                  <rect x="114" y="58" width="20" height="42" rx="5"/><rect x="114" y="100" width="20" height="22" rx="5"/>
+                  <rect x="36" y="80" width="20" height="20" rx="5" fill="#7ff0dd"/>
+                </g>
+                <g fill="none" stroke="#59d8c9" stroke-width="2" stroke-opacity=".48">
+                  <path d="M36 72h88M58 36v88M102 36v88"/>
+                </g>
+                <g fill="#ff8b6b"><circle cx="58" cy="58" r="4"/><circle cx="146" cy="80" r="4"/></g>
+                <g fill="#ffd166"><circle cx="102" cy="58" r="4"/><circle cx="124" cy="130" r="4"/></g>
+                <g fill="#d5ecf5" fill-opacity=".7"><circle cx="80" cy="102" r="3"/><circle cx="146" cy="124" r="3"/><circle cx="36" cy="124" r="3"/></g>
+              </g>
+              <g transform="translate(248 128) rotate(7 80 40)">
+                <rect width="140" height="62" rx="14" fill="#0c2a43" stroke="#7ac6d9" stroke-opacity=".25"/>
+                <g fill="#2d8f9b">
+                  <rect x="16" y="22" width="20" height="18" rx="5"/><rect x="36" y="22" width="20" height="18" rx="5"/>
+                  <rect x="56" y="22" width="20" height="18" rx="5"/><rect x="76" y="22" width="20" height="18" rx="5"/>
+                </g>
+                <g fill="#ff9f43"><circle cx="46" cy="31" r="4"/><circle cx="86" cy="31" r="4"/></g>
+                <g fill="#d5ecf5" fill-opacity=".55"><circle cx="112" cy="22" r="3"/><circle cx="122" cy="40" r="3"/></g>
+              </g>
+            </svg>
+          </div>
+          <ul class="hero-facts">
+            <li><strong>2</strong><span>игрока за одним столом</span></li>
+            <li><strong>10×10</strong><span>клеток и 10 кораблей</span></li>
+            <li><strong>0 ₽</strong><span>и ни байта интернета</span></li>
+          </ul>
+        </div>
+
+        <div class="entry-side">
+          <form class="entry-card" id="join-form" autocomplete="off" novalidate>
+            <div class="entry-card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.1"/><path d="M12 7.1V21M5 11h14M4 14.5a8 8 0 0 0 16 0"/></svg>
+            </div>
+            <h2>Занять место</h2>
+            <p class="entry-card-text">Введите имя — соперник увидит его во время боя.</p>
+            <label class="field-label" for="name-input">Ваше имя</label>
+            <input class="text-input" id="name-input" name="name" type="text" maxlength="20" placeholder="Например, Анна" autocomplete="nickname" autocapitalize="words" enterkeyhint="go" required>
+            <button class="btn btn-primary btn-wide" id="btn-join" type="submit"><span id="btn-join-text">Играть</span></button>
+            <p class="form-msg" id="entry-message" role="alert" hidden></p>
+            <p class="entry-small">Стол рассчитан на двух игроков. Если второй ещё не подключился, вы увидите адрес, который нужно открыть на его устройстве.</p>
+          </form>
+          <div class="rules-strip" aria-label="Как играть">
+            <div class="rule-step"><span>1</span><p>Расставьте корабли и нажмите «Готов к бою».</p></div>
+            <div class="rule-step"><span>2</span><p>Попадание даёт ещё один выстрел, промах передаёт ход.</p></div>
+            <div class="rule-step"><span>3</span><p>Побеждает тот, кто первым потопит весь флот соперника.</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ОЖИДАНИЕ ВТОРОГО ИГРОКА -->
+    <section class="screen waiting-screen" id="screen-waiting" hidden>
+      <div class="waiting-card">
+        <div class="radar" aria-hidden="true">
+          <span class="radar-ring r1"></span><span class="radar-ring r2"></span><span class="radar-ring r3"></span>
+          <span class="radar-sweep"></span><span class="radar-blip b1"></span><span class="radar-blip b2"></span>
+        </div>
+        <p class="eyebrow">Вы в игре</p>
+        <h1>Ждём второго игрока</h1>
+        <p class="waiting-lead">Вы вошли как <strong id="waiting-name">Игрок</strong>. Передайте другу адрес ниже — он должен открыть его в браузере на устройстве в той же сети.</p>
+        <div class="share-box">
+          <code class="share-url" id="share-url">…</code>
+          <button class="btn btn-primary btn-small" id="btn-copy-url" type="button">Скопировать</button>
+        </div>
+        <p class="share-hint" id="share-hint"></p>
+        <p class="share-alts" id="share-alts" hidden></p>
+        <ol class="waiting-steps">
+          <li><span>1</span>Подключите второе устройство к той же Wi‑Fi или локальной сети.</li>
+          <li><span>2</span>Откройте адрес в браузере — устанавливать ничего не нужно.</li>
+          <li><span>3</span>Введите имя и расставляйте корабли.</li>
+        </ol>
+        <div class="waiting-fleet" aria-label="Состав флота">
+          <span>Флот каждого игрока:</span>
+          <span class="fleet-pill">1 × 4</span><span class="fleet-pill">2 × 3</span>
+          <span class="fleet-pill">3 × 2</span><span class="fleet-pill">4 × 1</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- РАССТАНОВКА -->
+    <section class="screen placement-screen" id="screen-placement" hidden>
+      <div class="screen-head">
+        <div>
+          <p class="eyebrow">Шаг 1 из 2 · Расстановка</p>
+          <h1>Расставьте флот</h1>
+        </div>
+        <div class="opponent-pill" id="placement-opponent-wrap">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span id="placement-opponent"></span>
+        </div>
+      </div>
+      <div class="placement-layout">
+        <div class="board-card placement-board-card">
+          <div class="board-card-head"><h2>Ваше поле</h2><span class="board-meta">10 × 10</span></div>
+          <div class="board-frame"><div class="board" id="placement-board" role="group" aria-label="Ваше поле для расстановки кораблей"></div></div>
+        </div>
+        <aside class="control-panel" aria-label="Управление расстановкой">
+          <div id="placement-controls">
+            <div class="panel-title-row"><h2>Корабли</h2><span class="badge" id="fleet-remaining">0 из 10</span></div>
+            <p class="hint">Выберите корабль, затем нажмите на клетку. Он займёт её и следующие клетки в выбранном направлении.</p>
+            <div class="fleet-palette" id="fleet-palette"></div>
+            <div class="rotate-row">
+              <span class="hint">Направление: <strong id="orientation-indicator">вправо →</strong></span>
+              <button class="btn btn-ghost btn-small" id="btn-rotate" type="button">Повернуть <kbd>R</kbd></button>
+            </div>
+            <div class="placement-tools">
+              <button class="btn btn-ghost btn-small" id="btn-random" type="button">Расставить случайно</button>
+              <button class="btn btn-ghost btn-small" id="btn-clear" type="button">Очистить</button>
+            </div>
+            <button class="btn btn-primary btn-wide" id="btn-ready" type="button" disabled>Готов к бою</button>
+            <p class="form-msg" id="placement-msg" role="status" aria-live="polite" hidden></p>
+            <p class="hint desktop-hint">Клик по поставленному кораблю убирает его. Правый клик или <kbd>R</kbd> поворачивает.</p>
+          </div>
+          <div class="ready-panel" id="placement-ready-panel" hidden>
+            <div class="spinner" aria-hidden="true"></div>
+            <h2>Флот готов</h2>
+            <p id="ready-text"></p>
+          </div>
+          <div class="offline-box" id="placement-offline" hidden>
+            <p>Соперник не в сети. Он может вернуться, если откроет страницу заново.</p>
+            <button class="btn btn-danger btn-small" id="btn-release-placement" type="button">Освободить место</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- БОЙ -->
+    <section class="screen battle-screen" id="screen-battle" hidden>
+      <div class="battle-status" id="battle-status" aria-live="polite">
+        <div class="status-icon" id="status-icon" aria-hidden="true"></div>
+        <div class="status-copy">
+          <h1 id="status-title"></h1>
+          <p id="status-sub"></p>
+        </div>
+      </div>
+      <div class="battle-tabs" id="battle-tabs" role="tablist" aria-label="Какое поле показать">
+        <button class="tab-btn is-active" id="tab-enemy" type="button" data-tab="enemy" role="tab" aria-selected="true">Поле соперника</button>
+        <button class="tab-btn" id="tab-own" type="button" data-tab="own" role="tab" aria-selected="false">Мой флот</button>
+      </div>
+      <div class="battle-boards" id="battle-boards" data-tab="enemy">
+        <div class="board-card own-card">
+          <div class="board-card-head"><h2>Ваш флот</h2><span class="board-meta" id="own-meta"></span></div>
+          <div class="board-frame"><div class="board" id="own-board" role="group" aria-label="Ваше поле"></div></div>
+        </div>
+        <div class="board-card enemy-card">
+          <div class="board-card-head"><h2>Поле соперника</h2><span class="board-meta" id="enemy-meta"></span></div>
+          <div class="board-frame"><div class="board board-enemy" id="enemy-board" role="group" aria-label="Поле соперника"></div></div>
+        </div>
+      </div>
+      <div class="battle-bottom">
+        <div class="offline-box" id="battle-offline" hidden>
+          <p id="battle-offline-text"></p>
+          <button class="btn btn-danger btn-small" id="btn-release-battle" type="button">Засчитать победу и освободить место</button>
+        </div>
+        <div class="log-card">
+          <h2>Последние выстрелы</h2>
+          <div class="move-log" id="move-log"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ОКНО РЕЗУЛЬТАТА -->
+  <div class="modal" id="result-modal" hidden>
+    <div class="result-card" id="result-card" role="dialog" aria-modal="true" aria-labelledby="result-title" aria-describedby="result-text">
+      <div class="result-emblem" id="result-emblem" aria-hidden="true"></div>
+      <p class="eyebrow">Партия завершена</p>
+      <h2 class="result-title" id="result-title"></h2>
+      <p class="result-text" id="result-text"></p>
+      <p class="result-reason" id="result-reason" hidden></p>
+      <div class="result-actions">
+        <button class="btn btn-primary btn-wide" id="btn-rematch" type="button">Реванш</button>
+        <button class="btn btn-ghost btn-wide" id="btn-new-opponent" type="button">Играть с другим</button>
+      </div>
+      <p class="rematch-hint" id="rematch-hint"></p>
+      <button class="link-btn" id="btn-result-leave" type="button">Выйти из игры</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

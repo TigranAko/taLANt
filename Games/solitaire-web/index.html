@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Косынка — пасьянс</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"><i>♠</i><i class="red">♥</i><i class="red">♦</i><i>♣</i></span>
+    <span>Косынка</span>
+  </div>
+  <div class="actions">
+    <button type="button" id="newBtn" class="btn accent" title="Новая игра (N)">Новая игра</button>
+    <button type="button" id="undoBtn" class="btn" title="Отменить ход (U)" disabled>Отмена</button>
+    <button type="button" id="dealBtn" class="btn" title="Сколько карт открывать из колоды">Раздача: по 1</button>
+  </div>
+  <div class="stats">
+    <span class="stat">Ходы: <b id="movesVal">0</b></span>
+    <span class="stat">Время: <b id="timeVal">00:00</b></span>
+  </div>
+</header>
+
+<main id="board" aria-label="Игровое поле пасьянса">
+  <div class="slot" id="slotStock"><span class="glyph" id="stockGlyph">↻</span><span class="count" id="stockCount"></span></div>
+  <div class="slot" id="slotWaste"></div>
+  <div class="slot" data-foundation="♠">♠</div>
+  <div class="slot" data-foundation="♥">♥</div>
+  <div class="slot" data-foundation="♦">♦</div>
+  <div class="slot" data-foundation="♣">♣</div>
+  <div class="slot" data-tableau></div>
+  <div class="slot" data-tableau></div>
+  <div class="slot" data-tableau></div>
+  <div class="slot" data-tableau></div>
+  <div class="slot" data-tableau></div>
+  <div class="slot" data-tableau></div>
+  <div class="slot" data-tableau></div>
+  <div class="highlight hidden-hl" id="highlight"></div>
+</main>
+
+<div id="winOverlay" class="win-overlay hidden" aria-hidden="true">
+  <div class="confetti" id="confetti"></div>
+  <div class="win-card" role="dialog" aria-modal="true" aria-labelledby="winTitle">
+    <div class="win-suits" aria-hidden="true"><span>♠</span><span class="red">♥</span><span class="red">♦</span><span>♣</span></div>
+    <h2 id="winTitle">Победа!</h2>
+    <p>Пасьянс собран. Отличная работа!</p>
+    <p class="win-stats">Ходов: <b id="winMoves">0</b> · Время: <b id="winTime">00:00</b></p>
+    <div class="win-actions">
+      <button type="button" id="winNewBtn" class="btn accent big">Новая игра</button>
+      <button type="button" id="winCloseBtn" class="btn big">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
