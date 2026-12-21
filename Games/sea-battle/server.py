@@ -643,18 +643,340 @@ STATIC_ROUTES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
 }
 
+TABLE_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+TABLE_CODE_LEN = 4
+
+
+def normalize_table_code(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise GameError("Некорректный код стола")
+    code = raw.strip().upper()
+    if not code:
+        return None
+    if len(code) != TABLE_CODE_LEN or any(ch not in TABLE_CODE_CHARS for ch in code):
+        raise GameError("Стол не найден. Проверьте код или ссылку.", 404)
+    return code
+
+
+def json_response(status: int, payload: Any) -> tuple[int, str, bytes]:
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return status, "application/json; charset=utf-8", body
+
+
+class SeaApp:
+    """Несколько столов «Морского боя» в одном процессе.
+
+    Игрок при входе автоматически занимает стол, где уже ждёт соперник, или
+    получает новый стол с четырёхзначным кодом. По ссылке с ?table=КОД можно
+    зайти к конкретному сопернику. Каждый стол — отдельный экземпляр Game.
+    """
+
+    def __init__(self, public_urls: list[str] | None = None) -> None:
+        self._lock = threading.RLock()
+        self.tables: dict[str, Game] = {}
+        self.seats: dict[str, tuple[str, int]] = {}  # token -> (код стола, место)
+        self.public_urls = list(public_urls or [])
+
+    # ---- служебные методы ----
+
+    def _new_code(self) -> str:
+        for _ in range(500):
+            code = "".join(
+                secrets.choice(TABLE_CODE_CHARS) for _ in range(TABLE_CODE_LEN)
+            )
+            if code not in self.tables:
+                return code
+        raise GameError("Не удалось создать стол, попробуйте ещё раз", 503)
+
+    def _remember(self, code: str, game: Game, token: str) -> None:
+        with game.cv:
+            player = game._find_by_token(token)
+            if player is not None:
+                self.seats[token] = (code, player.seat)
+
+    def _prune_code(self, code: str) -> None:
+        game = self.tables.get(code)
+        for token in [t for t, (c, _) in self.seats.items() if c == code]:
+            if game is None or game._find_by_token(token) is None:
+                self.seats.pop(token, None)
+        if game is not None:
+            with game.cv:
+                if all(player is None for player in game.seats):
+                    self.tables.pop(code, None)
+
+    def _cleanup_stale(self, now: float) -> None:
+        for code in list(self.tables):
+            game = self.tables[code]
+            with game.cv:
+                occupied = [p for p in game.seats if p is not None]
+                stale = not occupied or (
+                    len(occupied) == 1 and not game._is_online(occupied[0], now)
+                )
+            if stale:
+                self.tables.pop(code, None)
+                self._prune_code(code)
+
+    def _find_open_table(self, now: float) -> str | None:
+        for code, game in self.tables.items():
+            with game.cv:
+                occupied = [p for p in game.seats if p is not None]
+                if len(occupied) == 1 and game._is_online(occupied[0], now):
+                    return code
+        return None
+
+    def _resolve(self, token: str | None) -> tuple[str, Game]:
+        if not token:
+            raise GameError("Сессия не найдена. Войдите заново.", 401)
+        with self._lock:
+            entry = self.seats.get(token)
+            if entry is None:
+                raise GameError("Сессия не найдена. Войдите заново.", 401)
+            code, _seat = entry
+            game = self.tables.get(code)
+            if game is None or game._find_by_token(token) is None:
+                self.seats.pop(token, None)
+                raise GameError("Сессия не найдена. Войдите заново.", 401)
+            return code, game
+
+    @staticmethod
+    def _with_table(state: dict[str, Any], code: str) -> dict[str, Any]:
+        result = dict(state)
+        result["table"] = code
+        return result
+
+    # ---- публичное API ----
+
+    def join(
+        self,
+        name: Any,
+        token: str | None = None,
+        table: Any = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            now = time.monotonic()
+            if token:
+                entry = self.seats.get(token)
+                if entry is not None:
+                    code, _seat = entry
+                    game = self.tables.get(code)
+                    if game is not None and game._find_by_token(token) is not None:
+                        result = game.join(name, token)
+                        state = self._with_table(result["state"], code)
+                        return {"token": token, "table": code, "state": state}
+                    self.seats.pop(token, None)
+
+            requested = normalize_table_code(table)
+            if requested is not None:
+                game = self.tables.get(requested)
+                if game is None:
+                    raise GameError(
+                        "Стол не найден. Возможно, сервер перезапущен — "
+                        "откройте общую ссылку ещё раз.",
+                        404,
+                    )
+                with game.cv:
+                    if all(player is not None for player in game.seats):
+                        raise GameError(
+                            "Стол уже занят: играют два игрока", 409
+                        )
+                code = requested
+            else:
+                self._cleanup_stale(now)
+                code = self._find_open_table(now)
+                if code is None:
+                    code = self._new_code()
+                    self.tables[code] = Game()
+                game = self.tables[code]
+
+            result = game.join(name)
+            self._remember(code, game, result["token"])
+            state = self._with_table(result["state"], code)
+            return {"token": result["token"], "table": code, "state": state}
+
+    def wait_state(
+        self,
+        token: str | None,
+        since: int = -1,
+        timeout: float = WAIT_SECONDS,
+    ) -> dict[str, Any]:
+        code, game = self._resolve(token)
+        state = game.wait_state(token, since, timeout)
+        return self._with_table(state, code)
+
+    def place_fleet(self, token: str | None, fleet: Any) -> dict[str, Any]:
+        code, game = self._resolve(token)
+        return self._with_table(game.place_fleet(token, fleet), code)
+
+    def shot(self, token: str | None, cell: Any) -> dict[str, Any]:
+        code, game = self._resolve(token)
+        return self._with_table(game.shot(token, cell), code)
+
+    def request_rematch(self, token: str | None) -> dict[str, Any]:
+        code, game = self._resolve(token)
+        return self._with_table(game.request_rematch(token), code)
+
+    def release_opponent(self, token: str | None) -> dict[str, Any]:
+        with self._lock:
+            code, game = self._resolve(token)
+            state = game.release_opponent(token)
+            self._prune_code(code)
+            return self._with_table(state, code)
+
+    def leave(self, token: str | None) -> dict[str, Any]:
+        with self._lock:
+            code, game = self._resolve(token)
+            result = game.leave(token)
+            self.seats.pop(token, None)
+            self._prune_code(code)
+            if isinstance(result, dict) and "version" in result:
+                result["table"] = code
+            return result
+
+    def list_tables(self) -> list[dict[str, Any]]:
+        now = time.monotonic()
+        tables: list[dict[str, Any]] = []
+        with self._lock:
+            for code, game in self.tables.items():
+                with game.cv:
+                    occupied = [p for p in game.seats if p is not None]
+                    tables.append(
+                        {
+                            "table": code,
+                            "phase": game.phase,
+                            "full": len(occupied) >= 2,
+                            "players": [
+                                {
+                                    "seat": p.seat,
+                                    "name": p.name,
+                                    "online": game._is_online(p, now),
+                                    "ready": p.ready,
+                                }
+                                for p in occupied
+                            ],
+                        }
+                    )
+        return tables
+
+    def stats(self) -> dict[str, int]:
+        with self._lock:
+            players = 0
+            for game in self.tables.values():
+                with game.cv:
+                    players += sum(1 for p in game.seats if p is not None)
+            return {"tables": len(self.tables), "players": players}
+
+    def close(self) -> None:
+        with self._lock:
+            tables = list(self.tables.values())
+        for game in tables:
+            with game.cv:
+                game.cv.notify_all()
+
+    # ---- HTTP-диспетчер ----
+
+    @staticmethod
+    def _parse_json(body: bytes) -> dict[str, Any]:
+        if len(body) > MAX_BODY:
+            raise GameError("Слишком большой запрос", 413)
+        if not body:
+            return {}
+        try:
+            data = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise GameError("Некорректный JSON") from None
+        if not isinstance(data, dict):
+            raise GameError("Ожидался JSON-объект")
+        return data
+
+    def handle(
+        self,
+        method: str,
+        target: str,
+        headers: dict[str, str],
+        body: bytes = b"",
+        public_urls: list[str] | None = None,
+    ) -> tuple[int, str, bytes]:
+        parsed = urlparse(target)
+        path = parsed.path or "/"
+        lowered = {str(k).lower(): str(v) for k, v in headers.items()}
+        token_raw = lowered.get("x-player-token")
+        token = token_raw.strip() if token_raw else None
+        try:
+            if method in ("GET", "HEAD"):
+                if path in STATIC_ROUTES:
+                    filename, content_type = STATIC_ROUTES[path]
+                    payload = asset_path(filename).read_bytes()
+                    if method == "HEAD":
+                        payload = b""
+                    return 200, content_type, payload
+                if path == "/favicon.ico":
+                    return 204, "image/x-icon", b""
+                if path == "/api/info":
+                    urls = list(
+                        self.public_urls if public_urls is None else public_urls
+                    )
+                    return json_response(200, {"urls": urls})
+                if path == "/api/tables":
+                    return json_response(200, {"tables": self.list_tables()})
+                if path == "/api/status":
+                    return json_response(200, {"ok": True, **self.stats()})
+                if path == "/api/state":
+                    query = parse_qs(parsed.query)
+                    since_raw = query.get("since", ["-1"])[0]
+                    try:
+                        since = int(since_raw)
+                    except ValueError:
+                        since = -1
+                    state = self.wait_state(token, since)
+                    return json_response(200, {"state": state})
+                raise GameError("Страница не найдена", 404)
+
+            if method == "POST":
+                data = self._parse_json(body)
+                if path == "/api/join":
+                    result = self.join(data.get("name"), token, data.get("table"))
+                    return json_response(200, result)
+                if path == "/api/place":
+                    state = self.place_fleet(token, data.get("fleet"))
+                    return json_response(200, {"state": state})
+                if path == "/api/shot":
+                    state = self.shot(token, data.get("cell"))
+                    return json_response(200, {"state": state})
+                if path == "/api/rematch":
+                    state = self.request_rematch(token)
+                    return json_response(200, {"state": state})
+                if path == "/api/release-opponent":
+                    state = self.release_opponent(token)
+                    return json_response(200, {"state": state})
+                if path == "/api/leave":
+                    result = self.leave(token)
+                    return json_response(200, result)
+                raise GameError("Метод API не найден", 404)
+
+            raise GameError("Метод не поддерживается", 405)
+        except GameError as error:
+            return json_response(error.status, {"error": error.message})
+        except Exception:  # noqa: BLE001 - не роняем сервер из-за одного запроса
+            import traceback
+
+            traceback.print_exc()
+            return json_response(500, {"error": "Внутренняя ошибка сервера"})
+
 
 class GameHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address: tuple[str, int], game: Game | None = None) -> None:
-        self.game = game if game is not None else Game()
+    def __init__(self, address: tuple[str, int], app: SeaApp | None = None) -> None:
+        self.app = app if app is not None else SeaApp()
+        self.public_urls: list[str] = []
         super().__init__(address, RequestHandler)
 
 
 class RequestHandler(BaseHTTPRequestHandler):
-    server_version = "SeaBattleLAN/1.0"
+    server_version = "SeaBattleLAN/1.1"
     sys_version = ""
 
     # Не засоряем консоль построчными логами каждого опроса.
@@ -662,44 +984,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         return
 
     @property
-    def game(self) -> Game:
-        return self.server.game  # type: ignore[attr-defined]
+    def app(self) -> SeaApp:
+        return self.server.app  # type: ignore[attr-defined]
 
-    def _send_json(self, status: int, payload: Any) -> None:
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        try:
-            self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-
-    def _send_file(self, path: Path, content_type: str) -> None:
-        try:
-            body = path.read_bytes()
-        except OSError:
-            self._send_json(500, {"error": f"Файл {path.name} не найден рядом с server.py"})
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        try:
-            self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-
-    def _token(self) -> str | None:
-        token = self.headers.get("X-Player-Token")
-        return token.strip() if token else None
-
-    def _read_json(self) -> dict[str, Any]:
+    def _read_body(self) -> bytes:
         length_header = self.headers.get("Content-Length", "0")
         try:
             length = int(length_header)
@@ -707,89 +995,55 @@ class RequestHandler(BaseHTTPRequestHandler):
             raise GameError("Некорректный Content-Length") from None
         if length < 0 or length > MAX_BODY:
             raise GameError("Слишком большой запрос", 413)
-        raw = self.rfile.read(length) if length else b""
-        if not raw:
-            return {}
-        try:
-            data = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            raise GameError("Некорректный JSON") from None
-        if not isinstance(data, dict):
-            raise GameError("Ожидался JSON-объект")
-        return data
+        return self.rfile.read(length) if length else b""
 
-    def do_GET(self) -> None:  # noqa: N802
-        parsed = urlparse(self.path)
-        if parsed.path in STATIC_ROUTES:
-            filename, content_type = STATIC_ROUTES[parsed.path]
-            self._send_file(asset_path(filename), content_type)
-            return
-
-        if parsed.path == "/favicon.ico":
-            self.send_response(204)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-
-        if parsed.path == "/api/info":
-            urls = list(getattr(self.server, "public_urls", []))
-            self._send_json(200, {"urls": urls})
-            return
-
-        if parsed.path == "/api/state":
+    def _send(self, status: int, content_type: str, payload: bytes) -> None:
+        self.send_response(status)
+        if status != 204 and content_type:
+            self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if payload:
             try:
-                query = parse_qs(parsed.query)
-                since_raw = query.get("since", ["-1"])[0]
-                try:
-                    since = int(since_raw)
-                except ValueError:
-                    since = -1
-                state = self.game.wait_state(self._token(), since)
-            except GameError as error:
-                self._send_json(error.status, {"error": error.message})
-                return
-            self._send_json(200, {"state": state})
-            return
+                self.wfile.write(payload)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
-        self._send_json(404, {"error": "Страница не найдена"})
-
-    def do_POST(self) -> None:  # noqa: N802
-        parsed = urlparse(self.path)
+    def _dispatch(self, method: str) -> None:
+        token = self.headers.get("X-Player-Token", "")
+        headers = {"x-player-token": token}
         try:
-            data = self._read_json()
-            token = self._token()
-            if parsed.path == "/api/join":
-                result = self.game.join(data.get("name"), token)
-                self._send_json(200, result)
-                return
-            if parsed.path == "/api/place":
-                state = self.game.place_fleet(token, data.get("fleet"))
-                self._send_json(200, {"state": state})
-                return
-            if parsed.path == "/api/shot":
-                state = self.game.shot(token, data.get("cell"))
-                self._send_json(200, {"state": state})
-                return
-            if parsed.path == "/api/rematch":
-                state = self.game.request_rematch(token)
-                self._send_json(200, {"state": state})
-                return
-            if parsed.path == "/api/release-opponent":
-                state = self.game.release_opponent(token)
-                self._send_json(200, {"state": state})
-                return
-            if parsed.path == "/api/leave":
-                result = self.game.leave(token)
-                self._send_json(200, result)
-                return
-            self._send_json(404, {"error": "Метод API не найден"})
+            body = self._read_body() if method == "POST" else b""
+            status, content_type, payload = self.app.handle(
+                method,
+                self.path,
+                headers,
+                body,
+                public_urls=getattr(self.server, "public_urls", []),
+            )
         except GameError as error:
-            self._send_json(error.status, {"error": error.message})
-        except Exception:  # noqa: BLE001 - не роняем сервер из-за одного запроса
+            status, content_type, payload = json_response(
+                error.status, {"error": error.message}
+            )
+        except Exception:  # noqa: BLE001
             import traceback
 
             traceback.print_exc()
-            self._send_json(500, {"error": "Внутренняя ошибка сервера"})
+            status, content_type, payload = json_response(
+                500, {"error": "Внутренняя ошибка сервера"}
+            )
+        self._send(status, content_type, payload)
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._dispatch("GET")
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._dispatch("HEAD")
+
+    def do_POST(self) -> None:  # noqa: N802
+        self._dispatch("POST")
 
 
 def get_local_ips() -> list[str]:
@@ -821,14 +1075,16 @@ def get_local_ips() -> list[str]:
 
 
 def create_server(
-    host: str = "0.0.0.0", port: int = 8000, game: Game | None = None
+    host: str = "0.0.0.0", port: int = 27413, app: SeaApp | None = None
 ) -> GameHTTPServer:
-    server = GameHTTPServer((host, port), game)
+    server = GameHTTPServer((host, port), app)
     actual_port = server.server_address[1]
     if host in ("0.0.0.0", ""):
-        server.public_urls = [f"http://{ip}:{actual_port}" for ip in get_local_ips()]  # type: ignore[attr-defined]
+        urls = [f"http://{ip}:{actual_port}" for ip in get_local_ips()]
     else:
-        server.public_urls = [f"http://{host}:{actual_port}"]  # type: ignore[attr-defined]
+        urls = [f"http://{host}:{actual_port}"]
+    server.public_urls = urls
+    server.app.public_urls = list(urls)
     return server
 
 
@@ -851,6 +1107,8 @@ def print_banner(host: str, port: int) -> None:
         print(f"  Адрес сервера:       http://{host}:{port}")
     print()
     print("  Интернет не нужен. Оба игрока открывают адрес в браузере.")
+    print("  Можно играть нескольким парам одновременно: сервер сам")
+    print("  подбирает свободный стол или создаёт новый.")
     print("  Если страница не открывается с другого устройства,")
     print(f"  разрешите входящие подключения на порт {port} в брандмауэре.")
     print("  Остановка сервера: Ctrl+C")
@@ -861,7 +1119,7 @@ def print_banner(host: str, port: int) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Морской бой по локальной сети")
     parser.add_argument("--host", default="0.0.0.0", help="адрес прослушивания (по умолчанию 0.0.0.0)")
-    parser.add_argument("--port", type=int, default=8000, help="порт (по умолчанию 8000)")
+    parser.add_argument("--port", type=int, default=27413, help="порт (по умолчанию 27413)")
     args = parser.parse_args(argv)
 
     if not 1 <= args.port <= 65535:

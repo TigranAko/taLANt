@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from simulation import (  # noqa: E402
     GRID_H,
     GRID_W,
+    FIELD_PRESETS,
+    normalize_settings,
     PlayerSpec,
     Round,
     Zone,
@@ -158,6 +160,70 @@ class RoundTests(unittest.TestCase):
     def test_food_target_uses_alive_count(self) -> None:
         self.round.remove_player("p1")
         self.assertGreaterEqual(len(self.round.foods), 4)
+
+
+class SettingsTests(unittest.TestCase):
+    def test_normalize_settings_accepts_valid_values(self):
+        settings = normalize_settings(
+            {
+                "field": "large",
+                "shrink": "fast",
+                "speed": "slow",
+                "startLength": 6,
+                "targetWins": 5,
+            }
+        )
+        self.assertEqual(settings["field"], "large")
+        self.assertEqual(settings["shrink"], "fast")
+        self.assertEqual(settings["speed"], "slow")
+        self.assertEqual(settings["startLength"], 6)
+        self.assertEqual(settings["targetWins"], 5)
+
+    def test_normalize_settings_rejects_garbage(self):
+        settings = normalize_settings(
+            {
+                "field": "huge",
+                "shrink": 42,
+                "speed": "warp",
+                "startLength": "много",
+                "targetWins": 99,
+            }
+        )
+        self.assertEqual(settings["field"], "classic")
+        self.assertEqual(settings["shrink"], "normal")
+        self.assertEqual(settings["speed"], "normal")
+        self.assertEqual(settings["startLength"], 4)
+        self.assertEqual(settings["targetWins"], 3)
+
+    def test_custom_field_changes_round_and_spawns(self):
+        for field, (width, height) in FIELD_PRESETS.items():
+            with self.subTest(field=field):
+                round_ = Round(
+                    players(),
+                    seed=5,
+                    settings={"field": field, "speed": "fast", "startLength": 6},
+                )
+                self.assertEqual(round_.width, width)
+                self.assertEqual(round_.height, height)
+                self.assertEqual(round_.move_every, 1)
+                self.assertEqual(round_.zone.x1, width - 2)
+                self.assertEqual(round_.zone.y1, height - 2)
+                for snake in round_.snakes:
+                    self.assertEqual(len(snake.cells), 6)
+                    for x, y in snake.cells:
+                        self.assertTrue(0 < x < width - 1)
+                        self.assertTrue(0 < y < height - 1)
+
+    def test_snapshot_reports_dimensions_and_settings(self):
+        round_ = Round(
+            players(),
+            seed=6,
+            settings={"field": "small", "speed": "normal", "startLength": 4},
+        )
+        snapshot = round_.snapshot()
+        self.assertEqual(snapshot["width"], 36)
+        self.assertEqual(snapshot["height"], 24)
+        self.assertEqual(snapshot["settings"]["field"], "small")
 
 
 if __name__ == "__main__":

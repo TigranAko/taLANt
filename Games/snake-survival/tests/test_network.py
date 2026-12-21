@@ -120,11 +120,20 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         await client.wait_for("lobby")
         return client, joined
 
-    async def start_round(self, *clients: Client) -> None:
+    async def start_round(
+        self, *clients: Client, round_number: int | None = None
+    ) -> None:
         for client in clients:
             await client.send({"type": "ready", "ready": True})
+        predicate = (
+            (lambda message: message.get("round") == round_number)
+            if round_number is not None
+            else None
+        )
         for client in clients:
-            await client.wait_for("round_start", timeout=5)
+            await client.wait_for(
+                "round_start", timeout=5, predicate=predicate
+            )
             await client.wait_for("snapshot", timeout=2)
 
     async def test_two_players_start_and_receive_snapshots(self) -> None:
@@ -389,6 +398,25 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.1)
         self.assertNotIn(code, self.hub.rooms)
 
+    async def test_second_round_finishes_after_first(self) -> None:
+        host, joined = await self.create_room("Ара")
+        guest, _ = await self.join_room(joined["room"], "Гость", "b" * 16)
+        await self.start_round(host, guest)
+
+        await guest.send({"type": "leave"})
+        first = await host.wait_for("round_over", timeout=3)
+        self.assertEqual(first["round"], 1)
+
+        guest2, _ = await self.join_room(joined["room"], "Гость", "c" * 16)
+        await self.start_round(host, guest2, round_number=2)
+        await guest2.send({"type": "leave"})
+        second = await host.wait_for(
+            "round_over",
+            timeout=3,
+            predicate=lambda message: message.get("round") == 2,
+        )
+        self.assertEqual(second["winner"]["id"], joined["playerId"])
+
     async def test_match_ends_when_player_reaches_target_wins(self) -> None:
         import server
 
@@ -414,6 +442,205 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         finally:
             server.TARGET_WINS = original
 
+    async def test_add_bot_combines_types_and_plays_round(self) -> None:
+        host, joined = await self.create_room("Ара", "С ботами")
+        await host.send(
+            {
+                "type": "add_bot",
+                "types": ["collect", "roam"],
+                "difficulty": "hard",
+            }
+        )
+        lobby = await host.wait_for(
+            "lobby",
+            timeout=2,
+            predicate=lambda message: any(
+                player.get("isBot") for player in message["players"]
+            ),
+        )
+        bot = next(
+            player for player in lobby["players"] if player.get("isBot")
+        )
+        self.assertTrue(bot["ready"])
+        self.assertTrue(bot["connected"])
+        self.assertEqual(bot["botTypes"], ["roam", "collect"])
+        self.assertEqual(bot["botDifficulty"], "hard")
+        self.assertIn("Гуляка", bot["name"])
+        self.assertEqual(len(self.hub.rooms[joined["room"]].players), 2)
+
+        await self.start_round(host)
+        snapshot = await host.wait_for(
+            "snapshot",
+            timeout=2,
+            predicate=lambda message: any(
+                snake.get("isBot") for snake in message["snakes"]
+            ),
+        )
+        self.assertEqual(len(snapshot["snakes"]), 2)
+        bot_snake = next(
+            snake for snake in snapshot["snakes"] if snake.get("isBot")
+        )
+        self.assertEqual(bot_snake["id"], bot["id"])
+
+        await host.send({"type": "remove_bot", "botId": bot["id"]})
+        error = await host.wait_for(
+            "error",
+            timeout=2,
+            predicate=lambda message: "во время раунда" in message["message"],
+        )
+        self.assertIn("во время раунда", error["message"])
+
+        await host.send(
+            {"type": "add_bot", "types": ["roam"], "difficulty": "easy"}
+        )
+        error = await host.wait_for(
+            "error",
+            timeout=2,
+            predicate=lambda message: "только в лобби" in message["message"],
+        )
+        self.assertIn("только в лобби", error["message"])
+
+        # Последний человек ушёл — комната с одними ботами закрывается.
+        await host.send({"type": "leave"})
+        await host.wait_for("left")
+        await asyncio.sleep(0.05)
+        self.assertNotIn(joined["room"], self.hub.rooms)
+
+    async def test_bot_validation_capacity_and_removal(self) -> None:
+        host, joined = await self.create_room("Ара")
+
+        await host.send({"type": "add_bot", "types": [], "difficulty": "easy"})
+        await host.wait_for(
+            "error",
+            timeout=2,
+            predicate=lambda message: "хотя бы один" in message["message"],
+        )
+
+        await host.send(
+            {"type": "add_bot", "types": ["roam"], "difficulty": "nightmare"}
+        )
+        await host.wait_for(
+            "error",
+            timeout=2,
+            predicate=lambda message: "сложность" in message["message"],
+        )
+
+        await host.send(
+            {"type": "add_bot", "types": ["dance"], "difficulty": "easy"}
+        )
+        await host.wait_for(
+            "error",
+            timeout=2,
+            predicate=lambda message: "хотя бы один" in message["message"],
+        )
+
+        configs = [
+            (["collect"], "easy"),
+            (["attack"], "medium"),
+            (["roam", "collect", "attack"], "hard"),
+        ]
+        for index, (types, difficulty) in enumerate(configs, start=1):
+            await host.send(
+                {"type": "add_bot", "types": types, "difficulty": difficulty}
+            )
+            await host.wait_for(
+                "lobby",
+                timeout=2,
+                predicate=lambda message, count=index: sum(
+                    1 for player in message["players"] if player.get("isBot")
+                )
+                == count,
+            )
+
+        lobby = await host.wait_for(
+            "lobby",
+            timeout=2,
+            predicate=lambda message: len(message["players"]) == 4,
+        )
+        bots = [player for player in lobby["players"] if player.get("isBot")]
+        self.assertEqual(len(bots), 3)
+        self.assertEqual(
+            next(
+                bot for bot in bots if bot["botTypes"] == ["roam", "collect", "attack"]
+            )["botDifficulty"],
+            "hard",
+        )
+        names = [player["name"] for player in lobby["players"]]
+        self.assertEqual(len(names), len(set(names)))
+
+        await host.send(
+            {"type": "add_bot", "types": ["roam"], "difficulty": "easy"}
+        )
+        error = await host.wait_for(
+            "error",
+            timeout=2,
+            predicate=lambda message: "4 игрока" in message["message"],
+        )
+        self.assertIn("4 игрока", error["message"])
+
+        await host.send(
+            {"type": "remove_bot", "botId": joined["playerId"]}
+        )
+        await host.wait_for(
+            "error",
+            timeout=2,
+            predicate=lambda message: "Бот не найден" in message["message"],
+        )
+
+        removed_id = bots[0]["id"]
+        await host.send({"type": "remove_bot", "botId": removed_id})
+        after = await host.wait_for(
+            "lobby",
+            timeout=2,
+            predicate=lambda message: len(message["players"]) == 3
+            and all(
+                player["id"] != removed_id for player in message["players"]
+            ),
+        )
+        self.assertEqual(len(after["players"]), 3)
+
+    async def test_bot_can_be_added_between_rounds(self) -> None:
+        host, joined = await self.create_room("Ара")
+        guest, _ = await self.join_room(joined["room"], "Гость", "b" * 16)
+        await self.start_round(host, guest)
+
+        await guest.send({"type": "leave"})
+        first = await host.wait_for("round_over", timeout=3)
+        self.assertEqual(first["round"], 1)
+
+        await host.send(
+            {
+                "type": "add_bot",
+                "types": ["collect", "attack"],
+                "difficulty": "medium",
+            }
+        )
+        lobby = await host.wait_for(
+            "lobby",
+            timeout=2,
+            predicate=lambda message: message["state"] == "results"
+            and any(player.get("isBot") for player in message["players"]),
+        )
+        bot = next(
+            player for player in lobby["players"] if player.get("isBot")
+        )
+        self.assertTrue(bot["ready"])
+
+        await self.start_round(host, round_number=2)
+        snapshot = await host.wait_for(
+            "snapshot",
+            timeout=2,
+            predicate=lambda message: any(
+                snake.get("isBot") for snake in message["snakes"]
+            ),
+        )
+        self.assertEqual(len(snapshot["snakes"]), 2)
+
+        await host.send({"type": "leave"})
+        await host.wait_for("left")
+        await asyncio.sleep(0.05)
+        self.assertNotIn(joined["room"], self.hub.rooms)
+
     async def test_http_status_endpoint(self) -> None:
         reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
         writer.write(b"GET /api/status HTTP/1.1\r\nHost: test\r\n\r\n")
@@ -423,6 +650,30 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         await writer.wait_closed()
         self.assertIn(b"200 OK", data)
         self.assertIn(b'"ok":true', data)
+
+
+    async def test_room_settings_are_applied_to_round(self) -> None:
+        client = await self.connect()
+        await client.send(
+            {
+                "type": "create",
+                "name": "Настройщик",
+                "roomName": "Большая",
+                "token": "s" * 16,
+                "settings": {
+                    "field": "large",
+                    "shrink": "fast",
+                    "speed": "slow",
+                    "startLength": 6,
+                    "targetWins": 2,
+                },
+            }
+        )
+        await client.wait_for("joined")
+        lobby = await client.wait_for("lobby")
+        self.assertEqual(lobby["settings"]["field"], "large")
+        self.assertEqual(lobby["settings"]["startLength"], 6)
+        self.assertEqual(lobby["targetWins"], 2)
 
 
 if __name__ == "__main__":

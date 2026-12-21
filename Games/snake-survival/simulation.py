@@ -28,6 +28,63 @@ ZONE_MIN_H = 12
 
 TARGET_WINS = 3
 
+FIELD_PRESETS: dict[str, tuple[int, int]] = {
+    "small": (36, 24),
+    "classic": (48, 32),
+    "large": (60, 40),
+}
+SHRINK_PRESETS: dict[str, tuple[float, float]] = {
+    "calm": (60.0, 12.0),
+    "normal": (45.0, 8.0),
+    "fast": (30.0, 6.0),
+}
+SPEED_PRESETS: dict[str, int] = {"slow": 3, "normal": 2, "fast": 1}
+START_LENGTH_CHOICES = (3, 4, 6)
+TARGET_WINS_CHOICES = (2, 3, 5)
+DEFAULT_SETTINGS: dict[str, object] = {
+    "field": "classic",
+    "shrink": "normal",
+    "speed": "normal",
+    "startLength": 4,
+    "targetWins": 3,
+}
+
+
+def normalize_settings(raw: object) -> dict[str, object]:
+    """Привести настройки комнаты к допустимым значениям."""
+    data = raw if isinstance(raw, dict) else {}
+    field = data.get("field", "classic")
+    if field not in FIELD_PRESETS:
+        field = "classic"
+    shrink = data.get("shrink", "normal")
+    if shrink not in SHRINK_PRESETS:
+        shrink = "normal"
+    speed = data.get("speed", "normal")
+    if speed not in SPEED_PRESETS:
+        speed = "normal"
+    start_length = data.get("startLength", 4)
+    try:
+        start_length = int(start_length)
+    except (TypeError, ValueError):
+        start_length = 4
+    if start_length not in START_LENGTH_CHOICES:
+        start_length = 4
+    target_wins = data.get("targetWins", 3)
+    try:
+        target_wins = int(target_wins)
+    except (TypeError, ValueError):
+        target_wins = 3
+    if target_wins not in TARGET_WINS_CHOICES:
+        target_wins = 3
+    return {
+        "field": field,
+        "shrink": shrink,
+        "speed": speed,
+        "startLength": start_length,
+        "targetWins": target_wins,
+    }
+
+
 DIRECTIONS: dict[str, tuple[int, int]] = {
     "up": (0, -1),
     "down": (0, 1),
@@ -52,6 +109,7 @@ class PlayerSpec:
     id: str
     name: str
     color: str
+    is_bot: bool = False
 
 
 @dataclass
@@ -83,6 +141,7 @@ class Snake:
     color: str
     cells: list[tuple[int, int]]
     direction: str
+    is_bot: bool = False
     pending: list[str] = field(default_factory=list)
     alive: bool = True
     food: int = 0
@@ -118,26 +177,47 @@ class Round:
         players: Iterable[PlayerSpec],
         rng: random.Random | None = None,
         seed: int | None = None,
+        settings: object = None,
     ):
         self.players = list(players)
         if not 2 <= len(self.players) <= 4:
             raise ValueError("В раунде должно быть от 2 до 4 игроков")
 
+        self.settings = normalize_settings(settings)
+        self.width, self.height = FIELD_PRESETS[str(self.settings["field"])]
+        self.move_every = SPEED_PRESETS[str(self.settings["speed"])]
+        self.start_length = int(self.settings["startLength"])
+        self.shrink_start, self.shrink_interval = SHRINK_PRESETS[
+            str(self.settings["shrink"])
+        ]
+        self.zone_min_w = max(12, round(self.width * ZONE_MIN_W / GRID_W))
+        self.zone_min_h = max(8, round(self.height * ZONE_MIN_H / GRID_H))
         self.rng = rng or random.Random(seed)
         self.tick = 0
         self.elapsed = 0.0
-        self.zone = Zone(1, 1, GRID_W - 2, GRID_H - 2)
-        self.next_shrink_at: float | None = SHRINK_START
+        self.zone = Zone(1, 1, self.width - 2, self.height - 2)
+        self.next_shrink_at: float | None = self.shrink_start
         self.finished = False
         self.winner_ids: list[str] = []
         self.foods: set[tuple[int, int]] = set()
         self.events: list[dict] = []
         self.snakes: list[Snake] = []
+        # Длинная змейка сдвигается от края так, чтобы хвост не вылез за поле.
+        inset = self.start_length - 4
+        spawns = [
+            ((4 + inset, 4), "right"),
+            ((self.width - 5 - inset, self.height - 5), "left"),
+            ((self.width - 5, 4 + inset), "down"),
+            ((4, self.height - 5 - inset), "up"),
+        ]
 
         for index, player in enumerate(self.players):
-            (head_x, head_y), direction = SPAWNS[index]
+            (head_x, head_y), direction = spawns[index]
             dx, dy = DIRECTIONS[direction]
-            cells = [(head_x - dx * i, head_y - dy * i) for i in range(START_LENGTH)]
+            cells = [
+                (head_x - dx * i, head_y - dy * i)
+                for i in range(self.start_length)
+            ]
             self.snakes.append(
                 Snake(
                     id=player.id,
@@ -145,6 +225,7 @@ class Round:
                     color=player.color,
                     cells=cells,
                     direction=direction,
+                    is_bot=player.is_bot,
                 )
             )
 
@@ -190,7 +271,7 @@ class Round:
         if self.finished:
             return
 
-        if self.tick % MOVE_EVERY == 0:
+        if self.tick % self.move_every == 0:
             self._move()
 
     # ------------------------------------------------------------------
@@ -205,7 +286,10 @@ class Round:
         )
 
     def _can_shrink(self) -> bool:
-        return self.zone.width > ZONE_MIN_W or self.zone.height > ZONE_MIN_H
+        return (
+            self.zone.width > self.zone_min_w
+            or self.zone.height > self.zone_min_h
+        )
 
     def _update_zone(self) -> None:
         if self.next_shrink_at is None or self.elapsed + 1e-9 < self.next_shrink_at:
@@ -215,14 +299,14 @@ class Round:
             self.next_shrink_at = None
             return
 
-        if self.zone.width > ZONE_MIN_W:
+        if self.zone.width > self.zone_min_w:
             self.zone.x0 += 1
             self.zone.x1 -= 1
-        if self.zone.height > ZONE_MIN_H:
+        if self.zone.height > self.zone_min_h:
             self.zone.y0 += 1
             self.zone.y1 -= 1
 
-        self.next_shrink_at += SHRINK_INTERVAL
+        self.next_shrink_at += self.shrink_interval
         self.events.append({"type": "shrink", "zone": self.zone.as_dict()})
         self.foods = {pos for pos in self.foods if self.zone.contains(*pos)}
 
@@ -267,7 +351,7 @@ class Round:
         for snake in alive:
             x, y = new_heads[snake.id]
             if not self.zone.contains(x, y):
-                inside_arena = 0 <= x < GRID_W and 0 <= y < GRID_H
+                inside_arena = 0 <= x < self.width and 0 <= y < self.height
                 deaths[snake.id] = "zone" if inside_arena else "wall"
 
         # Лоб в лоб: две головы в одной клетке.
@@ -384,6 +468,9 @@ class Round:
         return {
             "tick": self.tick,
             "elapsed": round(self.elapsed, 3),
+            "width": self.width,
+            "height": self.height,
+            "settings": dict(self.settings),
             "zone": {
                 **self.zone.as_dict(),
                 "nextShrinkIn": (
@@ -406,6 +493,7 @@ class Round:
                     "alive": snake.alive,
                     "food": snake.food,
                     "deathCause": snake.death_cause,
+                    "isBot": snake.is_bot,
                 }
                 for snake in self.snakes
             ],
@@ -431,6 +519,7 @@ class Round:
                 "alive": snake.alive,
                 "food": snake.food,
                 "deathCause": snake.death_cause,
+                "isBot": snake.is_bot,
             }
             for snake in ordered
         ]

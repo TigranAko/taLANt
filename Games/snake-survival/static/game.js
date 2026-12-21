@@ -1,11 +1,27 @@
+function basePath() {
+  const path = location.pathname;
+  return path.endsWith("/") ? path : path.slice(0, path.lastIndexOf("/") + 1);
+}
+
 (() => {
   "use strict";
 
-  const W = 48;
-  const H = 32;
+  let W = 48;
+  let H = 32;
   const INTERP_DELAY = 50;
   const SNAPSHOT_HISTORY_MS = 2200;
   const COLORS = ["#5ee7ff", "#ff5e8a", "#a7ff5e", "#ffb85e"];
+  const BOT_TYPE_LABELS = {
+    roam: "Гуляющий",
+    collect: "Собиратель",
+    attack: "Нападающий",
+  };
+  const BOT_DIFFICULTY_LABELS = {
+    easy: "Лёгкий",
+    medium: "Средний",
+    hard: "Тяжёлый",
+  };
+  const botPanels = [];
 
   const $ = (id) => document.getElementById(id);
 
@@ -25,6 +41,14 @@
     nameInput: $("name-input"),
     roomNameInput: $("room-name-input"),
     createBtn: $("create-btn"),
+    createPanel: $("create-panel"),
+    createConfirm: $("create-confirm"),
+    createCancel: $("create-cancel"),
+    fieldSize: $("field-size"),
+    shrinkSpeed: $("shrink-speed"),
+    snakeSpeed: $("snake-speed"),
+    startLength: $("start-length"),
+    targetWins: $("target-wins"),
     roomsList: $("rooms-list"),
     roomsCount: $("rooms-count"),
     roomInput: $("room-input"),
@@ -113,6 +137,7 @@
     reconnectAttempts: 0,
     reconnectPending: false,
     intentionalLeave: false,
+    botPending: false,
     room: null,
     roomName: "",
     playerId: null,
@@ -289,7 +314,7 @@
     let socket;
     try {
       const protocol = location.protocol === "https:" ? "wss" : "ws";
-      socket = new WebSocket(`${protocol}://${location.host}/ws`);
+      socket = new WebSocket(`${protocol}://${location.host}${basePath()}ws`);
     } catch {
       state.connecting = false;
       scheduleReconnect();
@@ -429,6 +454,37 @@
     return name;
   }
 
+  function getSettings() {
+    return {
+      field: dom.fieldSize ? dom.fieldSize.value : "classic",
+      shrink: dom.shrinkSpeed ? dom.shrinkSpeed.value : "normal",
+      speed: dom.snakeSpeed ? dom.snakeSpeed.value : "normal",
+      startLength: Number(dom.startLength ? dom.startLength.value : 4),
+      targetWins: Number(dom.targetWins ? dom.targetWins.value : 3),
+    };
+  }
+
+  function openCreatePanel() {
+    sfx.ensure();
+    sfx.click();
+    showHomeError("");
+    if (!state.wsOpen) {
+      showHomeError("Сервер не подключён. Проверьте, что он запущен.");
+      return;
+    }
+    if (!dom.createPanel) return;
+    dom.createPanel.classList.remove("hidden");
+    dom.createBtn.classList.add("hidden");
+    dom.roomNameInput.focus();
+  }
+
+  function closeCreatePanel() {
+    if (!dom.createPanel) return;
+    dom.createPanel.classList.add("hidden");
+    dom.createBtn.classList.remove("hidden");
+    showHomeError("");
+  }
+
   function createRoom() {
     sfx.ensure();
     sfx.click();
@@ -442,6 +498,7 @@
       type: "create",
       name,
       roomName: getRoomName(),
+      settings: getSettings(),
       token: state.token,
     });
   }
@@ -597,6 +654,7 @@
     state.roomName = message.name || "";
     state.playerId = message.playerId;
     state.stateName = message.state || "lobby";
+    state.botPending = false;
     state.autoRoom = null;
     state.reconnectPending = false;
     state.reconnectAttempts = 0;
@@ -604,6 +662,10 @@
     setRoomUrl(state.room);
     hideDisconnect();
     showHomeError("");
+    if (dom.createPanel) {
+      dom.createPanel.classList.add("hidden");
+      dom.createBtn.classList.remove("hidden");
+    }
     updateServerStatus();
     updateButtons();
   }
@@ -611,7 +673,14 @@
   function onLobby(message) {
     state.lobby = message;
     state.stateName = message.state;
+    state.botPending = false;
     if (message.name) state.roomName = message.name;
+    if (message.settings && message.settings.field) {
+      const sizes = { small: [36, 24], classic: [48, 32], large: [60, 40] };
+      const size = sizes[message.settings.field] || sizes.classic;
+      W = size[0];
+      H = size[1];
+    }
     state.countdownValue = message.countdown || 0;
     const me = (message.players || []).find(
       (player) => player.id === message.you
@@ -647,6 +716,10 @@
 
   function onRoundStart(message) {
     state.round = message;
+    if (Number.isFinite(message.width) && Number.isFinite(message.height)) {
+      W = message.width;
+      H = message.height;
+    }
     state.stateName = "playing";
     state.result = null;
     state.latestSnapshot = null;
@@ -730,6 +803,10 @@
 
   function onError(message) {
     const text = message.message || "Неизвестная ошибка.";
+    if (state.botPending) {
+      state.botPending = false;
+      updateBotPanels();
+    }
     if (state.reconnectPending && (state.room || state.autoRoom)) {
       state.reconnectPending = false;
       clearRoomAndHome(text);
@@ -844,6 +921,7 @@
     state.stateName = "home";
     state.autoRoom = null;
     state.reconnectPending = false;
+    state.botPending = false;
     state.latestSnapshot = null;
     state.snapshots = [];
     state.effects = [];
@@ -856,6 +934,7 @@
     hideCountdown();
     updateServerStatus();
     updateButtons();
+    updateBotPanels();
   }
 
   function clearRoomAndHome(message) {
@@ -967,6 +1046,155 @@
     return pips;
   }
 
+  // ------------------------------------------------------------------
+  // Боты в лобби и между раундами
+  // ------------------------------------------------------------------
+  function botTypesText(types) {
+    return (Array.isArray(types) ? types : [])
+      .map((kind) => BOT_TYPE_LABELS[kind] || kind)
+      .join(" + ");
+  }
+
+  function setupBotPanels() {
+    document.querySelectorAll("[data-bot-panel]").forEach((root) => {
+      root.innerHTML = `
+        <div class="bot-panel-head">
+          <span class="bot-panel-title">Боты</span>
+          <span class="bot-panel-count" data-bot-count>0 / 3</span>
+        </div>
+        <div class="bot-list" data-bot-list></div>
+        <div class="bot-form">
+          <div class="bot-types" role="group" aria-label="Тип бота">
+            <button type="button" class="bot-toggle" data-bot-type="roam" aria-pressed="false">Гуляющий</button>
+            <button type="button" class="bot-toggle" data-bot-type="collect" aria-pressed="false">Собиратель</button>
+            <button type="button" class="bot-toggle" data-bot-type="attack" aria-pressed="false">Нападающий</button>
+          </div>
+          <div class="bot-form-row">
+            <select class="bot-select" data-bot-difficulty aria-label="Сложность бота">
+              <option value="easy">Лёгкий</option>
+              <option value="medium" selected>Средний</option>
+              <option value="hard">Тяжёлый</option>
+            </select>
+            <button type="button" class="btn small primary" data-bot-add>Добавить бота</button>
+          </div>
+          <p class="bot-form-hint">Типы можно совмещать: например, собиратель + нападающий. Боты всегда готовы к раунду.</p>
+        </div>
+      `;
+      const typeButtons = Array.from(root.querySelectorAll("[data-bot-type]"));
+      const difficultySelect = root.querySelector("[data-bot-difficulty]");
+      const addButton = root.querySelector("[data-bot-add]");
+      const list = root.querySelector("[data-bot-list]");
+      const count = root.querySelector("[data-bot-count]");
+      const panel = {
+        root,
+        selected: new Set(),
+        typeButtons,
+        difficultySelect,
+        addButton,
+        list,
+        count,
+      };
+      for (const button of typeButtons) {
+        button.addEventListener("click", () => {
+          const kind = button.dataset.botType;
+          if (!kind) return;
+          if (panel.selected.has(kind)) panel.selected.delete(kind);
+          else panel.selected.add(kind);
+          sfx.click();
+          updateBotPanels();
+        });
+      }
+      addButton.addEventListener("click", () => {
+        if (state.botPending || !state.wsOpen) return;
+        if (!panel.selected.size) {
+          toast("Выберите хотя бы один тип бота.");
+          return;
+        }
+        sfx.click();
+        state.botPending = true;
+        updateBotPanels();
+        send({
+          type: "add_bot",
+          types: Array.from(panel.selected),
+          difficulty: difficultySelect.value,
+        });
+      });
+      botPanels.push(panel);
+    });
+  }
+
+  function updateBotPanels() {
+    const players = state.lobby?.players || [];
+    const bots = players.filter((player) => player.isBot);
+    const inRoom = Boolean(
+      state.room &&
+        state.lobby &&
+        (state.lobby.state === "lobby" || state.lobby.state === "results")
+    );
+    const capacity = Math.max(0, 4 - players.length);
+    const canEdit = inRoom && state.wsOpen;
+    const canAdd = canEdit && capacity > 0 && !state.botPending;
+
+    for (const panel of botPanels) {
+      panel.count.textContent = `${bots.length} / 3`;
+
+      const fragment = document.createDocumentFragment();
+      if (!bots.length) {
+        const empty = document.createElement("span");
+        empty.className = "bot-list-empty";
+        empty.textContent = "Ботов пока нет — только люди.";
+        fragment.appendChild(empty);
+      } else {
+        for (const bot of bots) {
+          const chip = document.createElement("span");
+          chip.className = "bot-item";
+          chip.style.setProperty("--player-color", bot.color);
+          chip.title = [
+            bot.name,
+            botTypesText(bot.botTypes),
+            BOT_DIFFICULTY_LABELS[bot.botDifficulty] || "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+
+          const dot = document.createElement("i");
+          const text = document.createElement("span");
+          text.className = "bot-item-name";
+          text.textContent = `${bot.name} · ${
+            BOT_DIFFICULTY_LABELS[bot.botDifficulty] || ""
+          }`.trim();
+          chip.append(dot, text);
+
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "bot-remove";
+          remove.textContent = "×";
+          remove.title = `Убрать бота ${bot.name}`;
+          remove.setAttribute("aria-label", `Убрать бота ${bot.name}`);
+          remove.disabled = !canEdit || state.botPending;
+          remove.addEventListener("click", () => {
+            if (state.botPending || !state.wsOpen) return;
+            state.botPending = true;
+            updateBotPanels();
+            send({ type: "remove_bot", botId: bot.id });
+          });
+          chip.appendChild(remove);
+          fragment.appendChild(chip);
+        }
+      }
+      panel.list.replaceChildren(fragment);
+
+      for (const button of panel.typeButtons) {
+        const on = panel.selected.has(button.dataset.botType);
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+        button.disabled = !canEdit;
+      }
+      panel.difficultySelect.disabled = !canEdit;
+      panel.addButton.disabled = !canAdd || !panel.selected.size;
+    }
+  }
+
   function renderLobby() {
     if (!state.lobby) return;
     dom.lobbyName.textContent = state.lobby.name || "Комната";
@@ -991,11 +1219,29 @@
       name.textContent = player.name;
       const meta = document.createElement("div");
       meta.className = "player-meta";
+      const isBot = Boolean(player.isBot);
       if (player.id === state.playerId) meta.appendChild(makeBadge("ВЫ", "you"));
-      if (!player.connected) meta.appendChild(makeBadge("НЕТ СВЯЗИ", "offline"));
-      else if (player.ready) meta.appendChild(makeBadge("ГОТОВ", "ready"));
+      if (isBot) {
+        meta.appendChild(makeBadge("БОТ", "bot"));
+        meta.appendChild(
+          makeBadge(
+            BOT_DIFFICULTY_LABELS[player.botDifficulty] || "Средний",
+            "difficulty"
+          )
+        );
+      } else if (!player.connected) {
+        meta.appendChild(makeBadge("НЕТ СВЯЗИ", "offline"));
+      } else if (player.ready) {
+        meta.appendChild(makeBadge("ГОТОВ", "ready"));
+      }
       meta.appendChild(makeWinPips(player.wins || 0));
       content.append(name, meta);
+      if (isBot) {
+        const sub = document.createElement("div");
+        sub.className = "player-sub";
+        sub.textContent = botTypesText(player.botTypes);
+        content.appendChild(sub);
+      }
       card.append(avatar, content);
       fragment.appendChild(card);
     }
@@ -1025,6 +1271,7 @@
       dom.lobbyHint.textContent =
         "Когда все нажмут «Готов», отсчёт начнётся автоматически.";
     }
+    updateBotPanels();
     updateReadyButtons();
   }
 
@@ -1093,6 +1340,7 @@
       const label = document.createElement("span");
       label.textContent = row.name;
       name.append(dot, label);
+      if (row.isBot) name.appendChild(makeBadge("БОТ", "bot"));
 
       const food = document.createElement("div");
       food.className = "result-food";
@@ -1130,6 +1378,7 @@
     dom.resultReady.classList.toggle("primary", !me?.ready);
     dom.resultReady.classList.toggle("ghost", Boolean(me?.ready));
     dom.resultReady.disabled = !state.wsOpen;
+    updateBotPanels();
   }
 
   function updateReadyButtons() {
@@ -1205,6 +1454,7 @@
       row.className = "score-row";
       if (!snake.alive) row.classList.add("dead");
       if (snake.id === state.playerId) row.classList.add("me");
+      if (snake.isBot) row.classList.add("bot");
       row.style.setProperty("--player-color", snake.color);
 
       const dot = document.createElement("span");
@@ -1228,7 +1478,7 @@
 
   async function copyRoomLink() {
     if (!state.room) return;
-    const link = `${location.origin}/?room=${state.room}`;
+    const link = `${location.origin}${basePath()}?room=${state.room}`;
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(link);
@@ -1637,11 +1887,16 @@
           ]
         : [1, 0];
     const fallbackLength = Math.hypot(fallback[0], fallback[1]) || 1;
-    const dir =
-      DIRS[snake.dir] || [
-        fallback[0] / fallbackLength,
-        fallback[1] / fallbackLength,
-      ];
+    // Направление головы берём из интерполированной геометрии: так глаза и
+    // метка не «прыгают» на 90° в момент, когда сервер уже прислал поворот,
+    // а тело клиента ещё плавно доезжает до угла.
+    const movingLength = Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]);
+    const dir = movingLength > 0.01
+      ? [(points[0][0] - points[1][0]) / movingLength, (points[0][1] - points[1][1]) / movingLength]
+      : (DIRS[snake.dir] || [
+          fallback[0] / fallbackLength,
+          fallback[1] / fallbackLength,
+        ]);
     const sideX = -dir[1];
     const sideY = dir[0];
 
@@ -2054,11 +2309,13 @@
 
     if (location.protocol === "file:") {
       showHomeError(
-        "Откройте игру через сервер: python3 server.py, затем http://localhost:8000"
+        "Откройте игру через сервер: python3 server.py, затем http://localhost:27413"
       );
     }
 
-    dom.createBtn.addEventListener("click", createRoom);
+    dom.createBtn.addEventListener("click", openCreatePanel);
+    dom.createConfirm.addEventListener("click", createRoom);
+    dom.createCancel.addEventListener("click", closeCreatePanel);
     dom.joinBtn.addEventListener("click", joinRoom);
     dom.nameInput.addEventListener("input", () => {
       showHomeError("");
@@ -2078,6 +2335,9 @@
     });
     dom.roomNameInput.addEventListener("input", () => {
       showHomeError("");
+    });
+    dom.roomNameInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") createRoom();
     });
     dom.readyBtn.addEventListener("click", toggleReady);
     dom.resultReady.addEventListener("click", toggleReady);
@@ -2121,9 +2381,11 @@
       { once: true }
     );
 
+    setupBotPanels();
     showScreen("home");
     updateServerStatus();
     updateButtons();
+    updateBotPanels();
     resizeCanvas();
     connectWS();
     requestAnimationFrame(loop);

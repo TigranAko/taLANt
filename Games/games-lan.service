@@ -1,0 +1,17 @@
+[Unit]
+Description=Локальный игровой сервер (Змейка, Танчики, Морской бой)
+Documentation=file://%h/Games/README.md
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Games
+ExecStart=/usr/bin/python3 %h/Games/server.py --host 0.0.0.0 --port 27413
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=3
+StandardOutput=append:%h/.local/state/games-lan.log
+StandardError=append:%h/.local/state/games-lan.log
+
+[Install]
+WantedBy=default.target

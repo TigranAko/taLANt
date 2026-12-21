@@ -1,6 +1,29 @@
 (() => {
   'use strict';
 
+  function basePath() {
+    const path = window.location.pathname;
+    return path.endsWith('/') ? path : path.slice(0, path.lastIndexOf('/') + 1);
+  }
+
+  function requestedTable() {
+    try {
+      const raw = new URLSearchParams(window.location.search).get('table') || '';
+      return raw.trim().toUpperCase();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function syncTableUrl(code) {
+    try {
+      const url = new URL(window.location.href);
+      if (code) url.searchParams.set('table', code);
+      else url.searchParams.delete('table');
+      window.history.replaceState(null, '', url);
+    } catch (_) { /* адресная строка может быть недоступна */ }
+  }
+
   const LETTERS = 'АБВГДЕЖЗИК';
   const TOKEN_KEY = 'seabattle.lan.token.v1';
   const NAME_KEY = 'seabattle.lan.name.v1';
@@ -96,7 +119,7 @@
 
     let response;
     try {
-      response = await fetch('/api/' + path, {
+      response = await fetch(basePath() + 'api/' + path, {
         method,
         headers,
         cache: 'no-store',
@@ -320,11 +343,27 @@
     // всё ещё может принадлежать нашей сессии на сервере.
     const savedToken = storage.get(sessionStorage, TOKEN_KEY);
     try {
-      const result = await api('join', {
-        method: 'POST',
-        body: { name },
-        token: savedToken || null,
-      });
+      const table = requestedTable();
+      let result;
+      try {
+        result = await api('join', {
+          method: 'POST',
+          body: table ? { name, table } : { name },
+          token: savedToken || null,
+        });
+      } catch (err) {
+        // Ссылка на стол могла устареть после перезапуска сервера —
+        // в этом случае просто подбираем свободный стол.
+        if (err && err.status === 404 && table) {
+          result = await api('join', {
+            method: 'POST',
+            body: { name },
+            token: savedToken || null,
+          });
+        } else {
+          throw err;
+        }
+      }
       startSession(result.token, result.state);
     } catch (err) {
       setEntryBusy(false);
@@ -350,6 +389,7 @@
     if (app.state && app.state.you) {
       storage.set(localStorage, NAME_KEY, app.state.you.name);
     }
+    if (app.state && app.state.table) syncTableUrl(app.state.table);
     startPolling(token);
   }
 
@@ -417,6 +457,7 @@
     resetPlacement();
     hideResultModal();
     setConnection(true);
+    syncTableUrl('');
     showEntry();
 
     try {
@@ -435,12 +476,25 @@
     }
   }
 
+  function withBase(origin) {
+    try {
+      const url = new URL(origin);
+      url.pathname = basePath();
+      url.search = '';
+      url.hash = '';
+      return url.toString();
+    } catch (_) {
+      return origin;
+    }
+  }
+
   function getShareUrls() {
-    const here = window.location.origin;
+    const here = withBase(window.location.origin);
     const local = isLocalHost(here);
     const urls = [];
     if (!local) urls.push(here);
-    for (const url of app.serverUrls) {
+    for (const raw of app.serverUrls) {
+      const url = withBase(raw);
       if (!isLocalHost(url) && !urls.includes(url)) urls.push(url);
     }
     if (local) urls.push(here);
@@ -460,8 +514,15 @@
   function renderWaiting(state) {
     el.waitingName.textContent = state.you.name;
     const urls = getShareUrls();
-    if (!urls.length) urls.push(window.location.origin);
-    el.shareUrl.textContent = urls[0];
+    if (!urls.length) urls.push(withBase(window.location.origin));
+    const tableCode = state.table ? String(state.table) : '';
+    el.shareUrl.textContent = tableCode
+      ? `${urls[0]}?table=${encodeURIComponent(tableCode)}`
+      : urls[0];
+    if (el.waitingCode) {
+      el.waitingCode.hidden = !tableCode;
+      el.waitingCode.textContent = tableCode ? `Код стола: ${tableCode}` : '';
+    }
 
     if (isLocalHost(urls[0])) {
       const examplePort = window.location.port ? ':' + window.location.port : '';
@@ -470,7 +531,9 @@
       el.shareHint.textContent = 'Откройте этот адрес на втором устройстве в той же Wi‑Fi или локальной сети. Устанавливать ничего не нужно.';
     }
 
-    const alternatives = urls.slice(1);
+    const alternatives = urls
+      .slice(1)
+      .filter((url) => !isLocalHost(urls[0]) || !isLocalHost(url));
     if (alternatives.length) {
       el.shareAlts.hidden = false;
       el.shareAlts.textContent = 'Другие адреса: ' + alternatives.join(' · ');
@@ -1212,6 +1275,7 @@
       entryMessage: byId('entry-message'),
       waitingName: byId('waiting-name'),
       shareUrl: byId('share-url'),
+      waitingCode: byId('waiting-code'),
       btnCopyUrl: byId('btn-copy-url'),
       shareHint: byId('share-hint'),
       shareAlts: byId('share-alts'),

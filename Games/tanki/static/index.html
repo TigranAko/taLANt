@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08111c">
+  <title>Танчики по локальной сети</title>
+  <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAxMDAgMTAwJz48dGV4dCB5PScuOWVtJyBmb250LXNpemU9JzkwJz7wn5qAPC90ZXh0Pjwvc3ZnPg==">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <canvas id="arena" aria-label="Поле боя"></canvas>
+
+    <header id="hud" class="hidden">
+      <div class="hud-bar">
+        <div class="hud-left">
+          <div class="mini-brand"><span class="brand-dot"></span>TANKI<span>//</span>LAN</div>
+          <div class="hud-chip" id="hud-room">КОМНАТА —</div>
+        </div>
+        <div class="hud-center">
+          <div class="hud-round" id="hud-match">МАТЧ 1</div>
+          <div class="hud-tags">
+            <div class="hud-mode" id="hud-mode">МЫШЬ</div>
+            <div class="hud-map-chip" id="hud-map">ПОЛИГОН</div>
+          </div>
+        </div>
+        <div class="hud-right">
+          <div class="ping-pill" id="ping-pill"><span></span><b>—</b></div>
+          <button class="icon-btn" id="sound-btn" title="Звук" aria-label="Включить или выключить звук">🔊</button>
+          <button class="icon-btn leave" id="hud-leave" title="Выйти" aria-label="Выйти из комнаты">×</button>
+        </div>
+      </div>
+      <aside id="scoreboard" class="scoreboard"></aside>
+      <div id="battle-banner" class="battle-banner hidden"></div>
+      <div id="respawn-note" class="respawn-note hidden"></div>
+    </header>
+
+    <div id="screen-home" class="screen home-screen">
+      <div class="home-wrap">
+        <section class="hero-panel">
+          <div class="hero-copy logo-block">
+            <div class="eyebrow"><span class="eyebrow-dot"></span>ЛОКАЛЬНАЯ СЕТЬ · 2–4 ИГРОКА</div>
+            <h1><span>ТАНЧИКИ</span><em>ПО СЕТИ</em></h1>
+            <p class="tagline">Каждый сам за себя: семь фрагов, разрушаемый кирпич, бонусы и бой без интернета.</p>
+            <div class="hero-features" aria-label="Особенности игры">
+              <span class="feature-pill"><b>5</b> карт</span>
+              <span class="feature-pill"><b>2–4</b> игрока</span>
+              <span class="feature-pill"><b>7</b> фрагов</span>
+              <span class="feature-pill">боты</span>
+            </div>
+          </div>
+          <div class="hero-visual">
+            <img class="hero-art" src="images/hero-tank.svg" alt="Танк ведёт огонь на арене">
+          </div>
+        </section>
+
+        <section class="panel home-panel">
+          <div class="panel-heading">
+            <div>
+              <div class="panel-kicker">НОВЫЙ БОЙ</div>
+              <h2>Создать комнату</h2>
+            </div>
+            <div class="server-line">
+              <span class="status-dot" id="server-dot"></span>
+              <span id="server-status">Подключение к серверу…</span>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label" for="name-input">Ваше имя</label>
+              <input id="name-input" class="text-input" type="text" maxlength="16" autocomplete="nickname" placeholder="Например, Ара">
+            </div>
+            <div class="field">
+              <label class="field-label" for="room-name-input">Название комнаты</label>
+              <input id="room-name-input" class="text-input" type="text" maxlength="24" autocomplete="off" placeholder="Например, Полигон">
+            </div>
+          </div>
+
+          <div class="map-box home-map-box">
+            <div class="map-title">Карта боя</div>
+            <div id="home-maps" class="map-chips" role="radiogroup" aria-label="Карта боя"></div>
+            <div id="home-map-desc" class="map-desc"></div>
+          </div>
+
+          <button id="create-btn" class="btn primary wide">Создать комнату</button>
+
+          <div class="rooms-block">
+            <div class="rooms-head">
+              <span class="rooms-title">Открытые комнаты</span>
+              <span id="rooms-count" class="rooms-count">0</span>
+            </div>
+            <div id="rooms-list" class="rooms-list" aria-live="polite"></div>
+          </div>
+
+          <details class="code-join">
+            <summary>Войти по коду комнаты</summary>
+            <div class="join-row">
+              <input id="room-input" class="text-input code-input" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="A7K2">
+              <button id="join-btn" class="btn">Войти</button>
+            </div>
+          </details>
+
+          <p id="home-error" class="error" role="alert"></p>
+        </section>
+      </div>
+    </div>
+
+    <div id="screen-lobby" class="screen hidden">
+      <div class="panel lobby-panel">
+        <div class="lobby-head">
+          <div>
+            <div class="eyebrow" id="lobby-name">КОМНАТА</div>
+            <div class="lobby-code-row">
+              <div class="room-code" id="lobby-code">----</div>
+              <span class="lobby-badge">ЛОББИ</span>
+            </div>
+          </div>
+          <button id="copy-link" class="btn small">Скопировать ссылку</button>
+        </div>
+        <div class="lobby-sub">Этот же режим для всех · бой до <b>7</b> фрагов · 2–4 участника</div>
+
+        <div class="map-box">
+          <div class="map-title">Карта боя</div>
+          <div id="lobby-maps" class="map-chips" role="radiogroup" aria-label="Карта боя"></div>
+          <div id="lobby-map-desc" class="map-desc"></div>
+          <div id="lobby-map-hint" class="map-hint"></div>
+        </div>
+
+        <div class="mode-box">
+          <div class="mode-title">Схема управления</div>
+          <div class="mode-buttons" id="mode-buttons">
+            <button class="mode-btn" data-mode="mouse">Мышь <small>WASD + прицел мышью</small></button>
+            <button class="mode-btn" data-mode="classic">Классика <small>WASD/стрелки + пробел</small></button>
+          </div>
+          <div id="mode-hint" class="mode-hint"></div>
+        </div>
+
+        <div id="lobby-players" class="players-grid"></div>
+        <p id="lobby-hint" class="lobby-hint"></p>
+
+        <div class="bot-box">
+          <div class="bot-title">Боты</div>
+          <div class="bot-row">
+            <button id="add-bot" class="btn small">Добавить бота</button>
+            <div id="lobby-bots" class="bot-list"></div>
+          </div>
+          <div class="bot-note">До 3 ботов; они действуют по тем же правилам, что и люди.</div>
+        </div>
+
+        <div class="lobby-actions">
+          <button id="ready-btn" class="btn primary">Готов</button>
+          <button id="lobby-leave" class="btn ghost">Выйти</button>
+        </div>
+        <div class="lobby-tip">Матч начнётся, когда все люди нажмут «Готов». Боты готовы всегда.</div>
+      </div>
+    </div>
+
+    <div id="screen-result" class="screen hidden">
+      <div class="panel result-panel">
+        <img class="result-trophy" src="images/trophy.svg" alt="Кубок победителя" width="124" height="124">
+        <div class="eyebrow" id="result-kicker">МАТЧ 1</div>
+        <h2 id="result-title">Победа</h2>
+        <p id="result-subtitle" class="result-subtitle"></p>
+        <div id="result-table" class="result-table"></div>
+        <p id="result-ready-note" class="lobby-hint"></p>
+        <div class="lobby-actions">
+          <button id="result-ready" class="btn primary">Готов к реваншу</button>
+          <button id="result-leave" class="btn ghost">Выйти</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="countdown-overlay" class="overlay hidden" aria-live="polite">
+      <div class="countdown-card">
+        <div class="countdown-kicker">ПРИГОТОВЬТЕСЬ</div>
+        <div class="countdown-number" id="countdown-number">3</div>
+        <div class="countdown-note" id="countdown-note">Мышь: WASD — движение, ЛКМ — выстрел</div>
+      </div>
+    </div>
+
+    <div id="disconnect-overlay" class="overlay hidden">
+      <div class="disconnect-card">
+        <div class="disconnect-icon">⌁</div>
+        <h2>Связь потеряна</h2>
+        <p id="disconnect-text">Переподключаемся к комнате…</p>
+        <button id="disconnect-leave" class="btn ghost">Выйти в меню</button>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status"></div>
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>

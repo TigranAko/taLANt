@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import server  # noqa: E402
-from server import Game, GameError, create_server, validate_fleet  # noqa: E402
+from server import Game, GameError, SeaApp, create_server, validate_fleet  # noqa: E402
 
 
 def cells(spec: list[tuple[int, int, str, int]]) -> list[list[int]]:
@@ -656,7 +656,7 @@ class HttpApiTests(unittest.TestCase):
 
     def setUp(self) -> None:
         # У каждого HTTP-теста своя чистая партия.
-        self.httpd.game = Game()
+        self.httpd.app = SeaApp()
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -708,9 +708,20 @@ class HttpApiTests(unittest.TestCase):
         token_b = joined_b["token"]
         self.assertEqual(joined_b["state"]["phase"], "placement")
 
-        status, error = self.request("POST", "/api/join", {"name": "Третий"})
+        # Явный вход за занятый стол запрещён.
+        status, error = self.request(
+            "POST",
+            "/api/join",
+            {"name": "Третий", "table": joined_a["table"]},
+        )
         self.assertEqual(status, 409)
         self.assertIn("error", error)
+
+        # Без кода стола третий игрок получает собственный стол.
+        status, joined_c = self.request("POST", "/api/join", {"name": "Третий"})
+        self.assertEqual(status, 200)
+        self.assertNotEqual(joined_c["table"], joined_a["table"])
+        self.assertEqual(joined_c["state"]["phase"], "waiting")
 
         status, error = self.request("GET", "/api/state?since=0")
         self.assertEqual(status, 401)
@@ -764,6 +775,50 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(final["phase"], "finished")
         self.assertEqual(final["result"]["reason"], "forfeit")
         self.assertTrue(final["result"]["you_won"])
+
+    def test_tables_matchmaking_and_share_code(self) -> None:
+        status, a = self.request("POST", "/api/join", {"name": "Анна"})
+        self.assertEqual(status, 200)
+        code = a["table"]
+        self.assertEqual(len(code), 4)
+        self.assertEqual(a["state"]["table"], code)
+
+        # Второй игрок без кода автоматически садится за стол Анны.
+        status, b = self.request("POST", "/api/join", {"name": "Борис"})
+        self.assertEqual(status, 200)
+        self.assertEqual(b["table"], code)
+        self.assertEqual(b["state"]["phase"], "placement")
+
+        # Третий и четвёртый образуют второй стол, в том числе по ссылке.
+        status, c = self.request("POST", "/api/join", {"name": "Вера"})
+        self.assertEqual(status, 200)
+        self.assertNotEqual(c["table"], code)
+        status, d = self.request(
+            "POST", "/api/join", {"name": "Глеб", "table": c["table"].lower()}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(d["table"], c["table"])
+        self.assertEqual(d["state"]["phase"], "placement")
+
+        status, listing = self.request("GET", "/api/tables")
+        self.assertEqual(status, 200)
+        by_code = {item["table"]: item for item in listing["tables"]}
+        self.assertEqual(set(by_code), {code, c["table"]})
+        self.assertTrue(by_code[code]["full"])
+        self.assertEqual(len(by_code[code]["players"]), 2)
+
+        # Неизвестный код стола даёт понятную 404-ошибку.
+        status, error = self.request(
+            "POST", "/api/join", {"name": "Пятый", "table": "ZZZZ"}
+        )
+        self.assertEqual(status, 404)
+        self.assertIn("не найден", error["error"].lower())
+
+        # Уход обоих игроков удаляет стол из списка.
+        self.request("POST", "/api/leave", {}, c["token"])
+        self.request("POST", "/api/leave", {}, d["token"])
+        status, listing = self.request("GET", "/api/tables")
+        self.assertNotIn(c["table"], {item["table"] for item in listing["tables"]})
 
     def test_http_long_poll_is_woken_by_other_player(self) -> None:
         status, joined_a = self.request("POST", "/api/join", {"name": "Анна"})

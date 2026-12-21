@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="380" viewBox="0 0 560 380" role="img" aria-label="Танк на арене">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ffb84d" stop-opacity="0.32"/>
+      <stop offset="0.55" stop-color="#63d7ff" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#63d7ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#10263c"/>
+      <stop offset="0.55" stop-color="#0a1828"/>
+      <stop offset="1" stop-color="#060f1a"/>
+    </linearGradient>
+    <linearGradient id="hull" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6b24b"/>
+      <stop offset="0.45" stop-color="#e1822b"/>
+      <stop offset="1" stop-color="#a94d16"/>
+    </linearGradient>
+    <linearGradient id="turret" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd27d"/>
+      <stop offset="0.5" stop-color="#f09a38"/>
+      <stop offset="1" stop-color="#b85a1a"/>
+    </linearGradient>
+    <linearGradient id="barrel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd897"/>
+      <stop offset="0.5" stop-color="#d97b25"/>
+      <stop offset="1" stop-color="#8a3d10"/>
+    </linearGradient>
+    <linearGradient id="tread" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#31475c"/>
+      <stop offset="0.5" stop-color="#1a2938"/>
+      <stop offset="1" stop-color="#0b141e"/>
+    </linearGradient>
+    <linearGradient id="brick" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d7792d"/>
+      <stop offset="1" stop-color="#8f3f13"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#18a6cd"/>
+      <stop offset="1" stop-color="#07506d"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M28 0H0V28" fill="none" stroke="#2a5578" stroke-width="1" stroke-opacity="0.55"/>
+    </pattern>
+    <pattern id="treadLines" width="13" height="13" patternUnits="userSpaceOnUse">
+      <path d="M0 6.5H13" stroke="#0a1119" stroke-width="2.4" opacity="0.7"/>
+      <path d="M0 9H13" stroke="#4b6580" stroke-width="1" opacity="0.35"/>
+    </pattern>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <filter id="bloom" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+  </defs>
+
+  <circle cx="292" cy="196" r="190" fill="url(#glow)"/>
+
+  <rect x="38" y="40" width="484" height="292" rx="30" fill="url(#floor)" stroke="#315b7c" stroke-width="2"/>
+  <rect x="40" y="42" width="480" height="288" rx="28" fill="url(#grid)" opacity="0.75"/>
+  <path d="M64 84V66a10 10 0 0 1 10-10h20M466 56h20a10 10 0 0 1 10 10v18M496 288v18a10 10 0 0 1-10 10h-20M94 316H74a10 10 0 0 1-10-10v-18" fill="none" stroke="#63d7ff" stroke-opacity="0.45" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Декоративные тайлы карты -->
+  <g opacity="0.95">
+    <rect x="66" y="82" width="44" height="44" rx="9" fill="url(#brick)" stroke="#f4a256" stroke-opacity="0.4" stroke-width="1.5"/>
+    <path d="M69 96h38M69 110h38M84 84v12M99 84v12M77 96v14M91 96v14M84 110v13" stroke="#6f2c08" stroke-width="2" opacity="0.75"/>
+    <rect x="448" y="86" width="44" height="44" rx="11" fill="url(#water)" stroke="#7de7ff" stroke-opacity="0.45" stroke-width="1.5"/>
+    <path d="M455 101c5-4 10-4 15 0s10 4 15 0M455 113c5-4 10-4 15 0s10 4 15 0" fill="none" stroke="#b5f2ff" stroke-width="2" opacity="0.75"/>
+    <rect x="70" y="246" width="44" height="44" rx="11" fill="#0f2c25" stroke="#3fd68b" stroke-opacity="0.4" stroke-width="1.5"/>
+    <circle cx="84" cy="270" r="11" fill="#1f7a4d"/>
+    <circle cx="99" cy="266" r="12" fill="#2bb673"/>
+    <circle cx="91" cy="260" r="9" fill="#4be39a"/>
+    <rect x="446" y="246" width="44" height="44" rx="9" fill="#3a5068" stroke="#a9c0d6" stroke-opacity="0.4" stroke-width="1.5"/>
+    <rect x="454" y="254" width="28" height="28" rx="5" fill="#6a8199"/>
+    <path d="M458 262h20M458 273h20" stroke="#c4d7e9" stroke-width="2" opacity="0.55"/>
+  </g>
+
+  <!-- Прицельная сетка -->
+  <g transform="translate(288 194)" opacity="0.55">
+    <circle r="128" fill="none" stroke="#63d7ff" stroke-width="1.5" stroke-dasharray="5 11"/>
+    <circle r="104" fill="none" stroke="#ffb84d" stroke-width="1.2" stroke-dasharray="3 15"/>
+    <path d="M-150 0h22M128 0h22M0-148v20M0 128v20" stroke="#63d7ff" stroke-width="2" stroke-linecap="round"/>
+  </g>
+
+  <!-- Танк -->
+  <g transform="translate(282 196) rotate(-20)">
+    <ellipse cx="8" cy="14" rx="128" ry="86" fill="#020812" opacity="0.65" filter="url(#soft)"/>
+
+    <!-- Гусеницы -->
+    <rect x="-116" y="-84" width="232" height="42" rx="21" fill="url(#tread)" stroke="#4a637b" stroke-width="2"/>
+    <rect x="-116" y="-84" width="232" height="42" rx="21" fill="url(#treadLines)"/>
+    <rect x="-116" y="42" width="232" height="42" rx="21" fill="url(#tread)" stroke="#4a637b" stroke-width="2"/>
+    <rect x="-116" y="42" width="232" height="42" rx="21" fill="url(#treadLines)"/>
+    <circle cx="-84" cy="-63" r="11" fill="#24384b" stroke="#6785a1" stroke-width="2"/>
+    <circle cx="82" cy="-63" r="11" fill="#24384b" stroke="#6785a1" stroke-width="2"/>
+    <circle cx="-84" cy="63" r="11" fill="#24384b" stroke="#6785a1" stroke-width="2"/>
+    <circle cx="82" cy="63" r="11" fill="#24384b" stroke="#6785a1" stroke-width="2"/>
+
+    <!-- Корпус -->
+    <rect x="-96" y="-50" width="192" height="100" rx="24" fill="url(#hull)" stroke="#251406" stroke-width="3"/>
+    <path d="M-78-38H62c9 0 16 7 16 16v6M-78 38H62c9 0 16-7 16-16v-6" fill="none" stroke="#ffe0a8" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+    <path d="M-82 24h150" stroke="#6b2e0b" stroke-width="4" opacity="0.45"/>
+    <rect x="-86" y="-18" width="24" height="36" rx="7" fill="#22364a" stroke="#0c1823" stroke-width="2"/>
+    <circle cx="-74" cy="0" r="5" fill="#63d7ff"/>
+    <rect x="60" y="-32" width="20" height="64" rx="7" fill="#b95a18" opacity="0.75"/>
+
+    <!-- Башня -->
+    <circle cx="6" cy="0" r="46" fill="#7f370f" opacity="0.35" transform="translate(0 5)"/>
+    <circle cx="6" cy="0" r="45" fill="url(#turret)" stroke="#2a1607" stroke-width="3"/>
+    <circle cx="6" cy="0" r="32" fill="none" stroke="#ffdda3" stroke-width="2.5" opacity="0.45"/>
+    <circle cx="-7" cy="-3" r="17" fill="#1c2c3b" stroke="#09131d" stroke-width="2.5"/>
+    <circle cx="-7" cy="-3" r="9" fill="#29425a"/>
+    <circle cx="-7" cy="-3" r="3.5" fill="#63d7ff"/>
+    <circle cx="32" cy="-24" r="4" fill="#fff0c8" opacity="0.8"/>
+    <circle cx="32" cy="24" r="4" fill="#472006" opacity="0.75"/>
+    <circle cx="-26" cy="24" r="4" fill="#472006" opacity="0.75"/>
+
+    <!-- Ствол -->
+    <rect x="38" y="-10" width="126" height="20" rx="9" fill="url(#barrel)" stroke="#2a1607" stroke-width="2.5"/>
+    <rect x="54" y="-7" width="88" height="5" rx="2.5" fill="#fff1cf" opacity="0.55"/>
+    <rect x="148" y="-17" width="30" height="34" rx="8" fill="#ffd58c" stroke="#2a1607" stroke-width="2.5"/>
+    <path d="M157-13v26M168-13v26" stroke="#7b3a0c" stroke-width="2.5" opacity="0.65"/>
+
+    <!-- Выстрел -->
+    <circle cx="196" cy="0" r="24" fill="#ffd166" opacity="0.55" filter="url(#bloom)"/>
+    <path d="M190-4 207 0 190 4 195 14 185 6 174 9 183 0 174-9 185-6 195-14Z" fill="#ffe49a"/>
+    <path d="M196-16 201-5 213 0 201 5 196 16 191 5 179 0 191-5Z" fill="#fff8dc" opacity="0.92"/>
+    <path d="M218-11 232-16M220 9 236 13M226-1h18" stroke="#ffd166" stroke-width="3" stroke-linecap="round" opacity="0.85"/>
+
+    <!-- Трасса снаряда -->
+    <path d="M238 0H296" stroke="#63d7ff" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 10" opacity="0.75"/>
+  </g>
+
+  <!-- Акценты -->
+  <g fill="#63d7ff">
+    <circle cx="52" cy="178" r="3" opacity="0.7"/>
+    <circle cx="506" cy="192" r="2.5" opacity="0.55"/>
+    <circle cx="468" cy="44" r="2" opacity="0.5"/>
+    <circle cx="112" cy="48" r="2" opacity="0.45"/>
+  </g>
+  <g fill="none" stroke="#ffb84d" stroke-width="2" stroke-linecap="round" opacity="0.7">
+    <path d="M58 138h16M66 130v16"/>
+    <path d="M492 232h12M498 226v12"/>
+  </g>
+</svg>

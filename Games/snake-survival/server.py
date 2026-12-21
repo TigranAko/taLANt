@@ -28,14 +28,21 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from simulation import PlayerSpec, Round, TARGET_WINS
+from bots import (
+    BotBrain,
+    bot_display_name,
+    normalize_bot_types,
+    normalize_difficulty,
+    prepare_bot_moves,
+)
+from simulation import PlayerSpec, Round, TARGET_WINS, normalize_settings
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
 
 MAX_PLAYERS = 4
 MAX_ROOMS = 64
-MAX_NAME = 16
+MAX_NAME = 32
 MAX_ROOM_NAME = 24
 MAX_FRAME = 128 * 1024
 MAX_MESSAGE = 16 * 1024
@@ -337,17 +344,33 @@ class Player:
     ready: bool = False
     conn: WebSocketConnection | None = None
     disconnected_at: float | None = None
+    bot: bool = False
+    bot_types: tuple[str, ...] = ()
+    bot_difficulty: str = "medium"
 
     @property
     def connected(self) -> bool:
+        if self.bot:
+            return True
         return self.conn is not None and not self.conn.closed
 
 
 class Room:
-    def __init__(self, hub: "Hub", code: str, name: str = "Комната"):
+    def __init__(
+        self,
+        hub: "Hub",
+        code: str,
+        name: str = "Комната",
+        settings: object = None,
+    ):
         self.hub = hub
         self.code = code
         self.name = name
+        self.settings = normalize_settings(settings)
+        self.target_wins = int(self.settings["targetWins"])
+        if self.target_wins == 3 and TARGET_WINS != 3:
+            # Совместимость с тестами/административными переопределениями.
+            self.target_wins = TARGET_WINS
         self.players: dict[str, Player] = {}  # token -> Player
         self.order: list[str] = []
         self.state = "lobby"
@@ -359,6 +382,7 @@ class Room:
         self.last_countdown_second = 0
         self.countdown_return_state = "lobby"
         self.result: dict[str, Any] | None = None
+        self.brains: dict[str, BotBrain] = {}  # player_id -> мозг бота
         self.created_at = time.monotonic()
         self.last_activity = self.created_at
 
@@ -436,6 +460,7 @@ class Room:
         del self.players[player.token]
         if player.token in self.order:
             self.order.remove(player.token)
+        self.brains.pop(player.id, None)
         if player.conn is not None:
             player.conn.room_code = None
             player.conn.token = None
@@ -444,11 +469,70 @@ class Room:
         if self.state == "countdown":
             self.cancel_countdown()
         self.last_activity = time.monotonic()
-        if not self.players:
+        # Комната без живых людей (только боты) существовать не должна.
+        if not any(not p.bot for p in self.players.values()):
             self.hub.delete_room(self.code)
             return
         self.broadcast_lobby()
         self.hub.broadcast_room_list()
+
+    # -------------------------- боты --------------------------
+    def add_bot(
+        self, raw_types: Any, raw_difficulty: Any
+    ) -> tuple[Player | None, str | None]:
+        if self.state not in ("lobby", "results"):
+            return (
+                None,
+                "Ботов можно добавлять только в лобби или между раундами.",
+            )
+        if len(self.players) >= MAX_PLAYERS:
+            return None, "В комнате уже 4 игрока."
+        types = normalize_bot_types(raw_types)
+        if not types:
+            return None, "Выберите хотя бы один тип бота."
+        difficulty = normalize_difficulty(raw_difficulty)
+        if difficulty is None:
+            return None, "Неизвестная сложность бота."
+
+        player_id = secrets.token_hex(6)
+        token = f"bot-{player_id}"
+        while token in self.players:
+            player_id = secrets.token_hex(6)
+            token = f"bot-{player_id}"
+        player = Player(
+            id=player_id,
+            token=token,
+            name=self._unique_name(bot_display_name(types, difficulty)),
+            color=self._pick_color(),
+            ready=True,
+            bot=True,
+            bot_types=types,
+            bot_difficulty=difficulty,
+        )
+        self.players[token] = player
+        self.order.append(token)
+        self.last_activity = time.monotonic()
+        log(
+            f"Комната {self.code}: добавлен бот {player.name} "
+            f"({', '.join(types)}, {difficulty})"
+        )
+        self.broadcast_lobby()
+        self.hub.broadcast_room_list()
+        return player, None
+
+    def remove_bot(self, bot_id: Any) -> str | None:
+        if self.state == "playing":
+            return "Нельзя убрать бота во время раунда."
+        if not isinstance(bot_id, str):
+            return "Бот не найден."
+        player = self.find_by_id(bot_id)
+        if player is None or not player.bot:
+            return "Бот не найден."
+        name = player.name
+        self.remove_player(player, intentional=True)
+        if self.code in self.hub.rooms:
+            log(f"Комната {self.code}: удалён бот {name}")
+        return None
 
     # -------------------------- сообщения --------------------------
     def _player_payload(self, player: Player) -> dict[str, Any]:
@@ -456,9 +540,12 @@ class Room:
             "id": player.id,
             "name": player.name,
             "color": player.color,
-            "ready": player.ready,
+            "ready": True if player.bot else player.ready,
             "connected": player.connected,
             "wins": player.wins,
+            "isBot": player.bot,
+            "botTypes": list(player.bot_types),
+            "botDifficulty": player.bot_difficulty if player.bot else None,
         }
 
     def _match_winner(self) -> Player | None:
@@ -481,7 +568,8 @@ class Room:
                 else 0
             ),
             "roundNumber": self.round_number,
-            "targetWins": TARGET_WINS,
+            "targetWins": self.target_wins,
+            "settings": dict(self.settings),
             "matchOver": self.match_over,
             "matchWinner": (
                 {"id": winner.id, "name": winner.name, "color": winner.color}
@@ -495,13 +583,17 @@ class Room:
         return {
             "type": "round_start",
             "round": self.round_number,
-            "targetWins": TARGET_WINS,
+            "targetWins": self.target_wins,
+            "width": self.round.width if self.round else 48,
+            "height": self.round.height if self.round else 32,
+            "settings": dict(self.settings),
             "players": [
                 {
                     "id": p.id,
                     "name": p.name,
                     "color": p.color,
                     "wins": p.wins,
+                    "isBot": p.bot,
                 }
                 for p in self.player_list()
             ],
@@ -532,7 +624,9 @@ class Room:
         players = self.player_list()
         return (
             2 <= len(players) <= MAX_PLAYERS
-            and all(p.ready and p.connected for p in players)
+            and all(
+                p.connected and (p.ready or p.bot) for p in players
+            )
         )
 
     def maybe_start_countdown(self) -> None:
@@ -568,13 +662,28 @@ class Room:
             self.result = None
         self.round_number += 1
         specs = [
-            PlayerSpec(id=p.id, name=p.name, color=p.color)
+            PlayerSpec(
+                id=p.id, name=p.name, color=p.color, is_bot=p.bot
+            )
             for p in self.player_list()
         ]
-        self.round = Round(specs, seed=secrets.randbits(64))
+        self.round = Round(
+            specs, seed=secrets.randbits(64), settings=self.settings
+        )
+        self.brains = {
+            p.id: BotBrain(
+                p.id,
+                p.bot_types,
+                p.bot_difficulty,
+                rng=random.Random(secrets.randbits(64)),
+            )
+            for p in self.player_list()
+            if p.bot
+        }
         for player in self.players.values():
-            player.ready = False
+            player.ready = player.bot
         self.state = "playing"
+        self.result = None
         self.countdown_ticks = 0
         self.last_countdown_second = 0
         self.last_activity = time.monotonic()
@@ -595,7 +704,7 @@ class Room:
         ]
         self.match_winner_id = None
         for player in self.player_list():
-            if player.wins >= TARGET_WINS:
+            if player.wins >= self.target_wins:
                 self.match_winner_id = player.id
                 break
         self.match_over = self.match_winner_id is not None
@@ -627,12 +736,13 @@ class Room:
                 if winner is not None
                 else None
             ),
-            "targetWins": TARGET_WINS,
+            "targetWins": self.target_wins,
             "duration": round(self.round.elapsed, 2),
         }
         self.state = "results"
+        self.brains.clear()
         for player in self.players.values():
-            player.ready = False
+            player.ready = player.bot
         self.last_activity = time.monotonic()
         log(
             f"Комната {self.code}: конец раунда {self.round_number}, "
@@ -651,7 +761,7 @@ class Room:
             ):
                 log(f"Комната {self.code}: игрок {player.name} отключён по таймауту")
                 self.remove_player(player, intentional=False)
-                if not self.players:
+                if self.code not in self.hub.rooms:
                     return
 
     def tick(self) -> None:
@@ -680,6 +790,7 @@ class Room:
             if self.round.finished:
                 self.finish_round()
                 return
+            prepare_bot_moves(self.round, list(self.brains.values()))
             self.round.step()
             self.send_snapshot()
             if self.round.finished:
@@ -694,7 +805,10 @@ class Hub:
         self,
         countdown_seconds: float = COUNTDOWN_SECONDS,
         disconnect_grace: float = DISCONNECT_GRACE,
+        base_path: str = "",
     ):
+        base = (base_path or "").strip("/")
+        self.base_path = f"/{base}" if base else ""
         self.rooms: dict[str, Room] = {}
         self.connections: set[WebSocketConnection] = set()
         self.countdown_seconds = countdown_seconds
@@ -703,6 +817,21 @@ class Hub:
         self._game_task: asyncio.Task | None = None
 
     # -------------------------- сервер --------------------------
+    def local_target(self, target: str) -> str | None:
+        """Переписывает путь с префиксом игры в путь внутри её приложения."""
+        if not self.base_path:
+            return target
+        parsed = urlsplit(target)
+        path = parsed.path
+        if path == self.base_path:
+            path = "/"
+        elif path.startswith(self.base_path + "/"):
+            path = path[len(self.base_path):]
+        else:
+            return None
+        query = f"?{parsed.query}" if parsed.query else ""
+        return path + query
+
     async def handle_connection(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
@@ -712,6 +841,12 @@ class Hub:
                 writer.close()
                 return
             method, target, headers = request
+            local = self.local_target(target)
+            if local is None:
+                writer.write(http_response("404 Not Found", b"Not found"))
+                await writer.drain()
+                return
+            target = local
             route = urlsplit(target).path
             if route == "/api/status":
                 payload = json.dumps(
@@ -815,7 +950,8 @@ class Hub:
                         {
                             "name": player.name,
                             "connected": player.connected,
-                            "ready": player.ready,
+                            "ready": True if player.bot else player.ready,
+                            "isBot": player.bot,
                         }
                         for player in room.player_list()
                     ],
@@ -1002,6 +1138,24 @@ class Hub:
             self.leave_current_room(conn, intentional=True)
             conn.send_json({"type": "left", "room": left_room})
             return
+        if kind in ("add_bot", "remove_bot"):
+            room = self.rooms.get(conn.room_code or "")
+            if room is None or conn.token is None:
+                self._send_error(conn, "Вы не в комнате.")
+                return
+            player = room.players.get(conn.token)
+            if player is None or player.conn is not conn:
+                self._send_error(conn, "Игрок не найден.")
+                return
+            if kind == "add_bot":
+                _, error = room.add_bot(
+                    message.get("types"), message.get("difficulty")
+                )
+            else:
+                error = room.remove_bot(message.get("botId"))
+            if error is not None:
+                self._send_error(conn, error)
+            return
         if kind in ("ready", "turn"):
             room = self.rooms.get(conn.room_code or "")
             if room is None or conn.token is None:
@@ -1041,7 +1195,12 @@ class Hub:
             return
         self.leave_current_room(conn, intentional=True)
         code = self.new_room_code()
-        room = Room(self, code, self._unique_room_name(message.get("roomName")))
+        room = Room(
+            self,
+            code,
+            self._unique_room_name(message.get("roomName")),
+            settings=message.get("settings"),
+        )
         self.rooms[code] = room
         player, error = room.add_player(
             token, self._clean_name(message.get("name")), conn
@@ -1185,7 +1344,7 @@ async def run_server(host: str, port: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Локальный сервер «Змейка: выживание»")
     parser.add_argument("--host", default="0.0.0.0", help="адрес прослушивания")
-    parser.add_argument("--port", type=int, default=8000, help="порт (по умолчанию 8000)")
+    parser.add_argument("--port", type=int, default=27413, help="порт (по умолчанию 27413)")
     args = parser.parse_args()
     try:
         asyncio.run(run_server(args.host, args.port))

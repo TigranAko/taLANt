@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#071017">
   <title>Змейка: Выживание — LAN</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAxMDAgMTAwJz48dGV4dCB5PScuOWVtJyBmb250LXNpemU9JzkwJz7wn5CNPC90ZXh0Pjwvc3ZnPg==">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div id="app">
@@ -45,10 +46,60 @@
           <label class="field-label" for="name-input">Ваше имя</label>
           <input id="name-input" class="text-input" type="text" maxlength="16" autocomplete="nickname" placeholder="Например, Ара">
 
-          <label class="field-label" for="room-name-input">Название комнаты</label>
-          <input id="room-name-input" class="text-input" type="text" maxlength="24" autocomplete="off" placeholder="Например, Финал">
-
           <button id="create-btn" class="btn primary wide">Создать комнату</button>
+
+          <div id="create-panel" class="create-panel hidden">
+            <label class="field-label" for="room-name-input">Название комнаты</label>
+            <input id="room-name-input" class="text-input" type="text" maxlength="24" autocomplete="off" placeholder="Например, Финал">
+
+            <div class="settings-title">Параметры поля</div>
+            <div class="settings-grid">
+              <label class="setting-item">Размер поля
+                <select id="field-size" class="text-input">
+                  <option value="small">Малое · 36×24</option>
+                  <option value="classic" selected>Стандартное · 48×32</option>
+                  <option value="large">Большое · 60×40</option>
+                </select>
+              </label>
+              <label class="setting-item">Сжатие зоны
+                <select id="shrink-speed" class="text-input">
+                  <option value="calm">Спокойное</option>
+                  <option value="normal" selected>Обычное</option>
+                  <option value="fast">Быстрое</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="settings-title">Параметры персонажей</div>
+            <div class="settings-grid">
+              <label class="setting-item">Скорость змейки
+                <select id="snake-speed" class="text-input">
+                  <option value="slow">Медленная</option>
+                  <option value="normal" selected>Обычная</option>
+                  <option value="fast">Быстрая</option>
+                </select>
+              </label>
+              <label class="setting-item">Начальная длина
+                <select id="start-length" class="text-input">
+                  <option value="3">3 клетки</option>
+                  <option value="4" selected>4 клетки</option>
+                  <option value="6">6 клеток</option>
+                </select>
+              </label>
+              <label class="setting-item">Цель побед
+                <select id="target-wins" class="text-input">
+                  <option value="2">2 победы</option>
+                  <option value="3" selected>3 победы</option>
+                  <option value="5">5 побед</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="create-actions">
+              <button id="create-confirm" class="btn primary">Создать комнату</button>
+              <button id="create-cancel" class="btn ghost">Отмена</button>
+            </div>
+          </div>
 
           <div class="rooms-block">
             <div class="rooms-head">
@@ -94,12 +145,13 @@
 
         <div id="lobby-players" class="players-grid"></div>
         <p id="lobby-hint" class="lobby-hint"></p>
+        <div class="bot-panel" data-bot-panel id="lobby-bots"></div>
 
         <div class="lobby-actions">
           <button id="ready-btn" class="btn primary">Готов</button>
           <button id="lobby-leave" class="btn ghost">Выйти</button>
         </div>
-        <div class="lobby-tip">Когда все игроки готовы, отсчёт начнётся автоматически.</div>
+        <div class="lobby-tip">Когда все игроки готовы, отсчёт начнётся автоматически. Боты готовы всегда.</div>
       </div>
     </div>
 
@@ -109,6 +161,7 @@
         <h2 id="result-title">Победа</h2>
         <p id="result-subtitle" class="result-subtitle"></p>
         <div id="result-table" class="result-table"></div>
+        <div class="bot-panel" data-bot-panel id="result-bots"></div>
         <p id="result-ready-note" class="lobby-hint"></p>
         <div class="lobby-actions">
           <button id="result-ready" class="btn primary">Готов к следующему раунду</button>
@@ -143,6 +196,6 @@
     </div>
   </div>
 
-  <script src="/game.js"></script>
+  <script src="game.js"></script>
 </body>
 </html>
