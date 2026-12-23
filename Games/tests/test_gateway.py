@@ -54,21 +54,55 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('href="/snake/"', page)
         self.assertIn('href="/tanki/"', page)
         self.assertIn('href="/sea-battle/"', page)
+        self.assertIn('href="/solitaire/"', page)
+        self.assertIn('href="/hill-climb/"', page)
+        self.assertIn('href="/subway-runner/"', page)
+        self.assertIn('href="/chess/"', page)
 
         status, _, body = await http_get(self.port, "/health")
         self.assertEqual(status, 200)
         self.assertEqual(
             json.loads(body),
-            {"ok": True, "games": ["sea-battle", "snake", "tanki"]},
+            {
+                "ok": True,
+                "games": [
+                    "chess",
+                    "hill-climb",
+                    "sea-battle",
+                    "snake",
+                    "solitaire",
+                    "subway-runner",
+                    "tanki",
+                ],
+            },
         )
 
         status, _, body = await http_get(self.port, "/api/status")
         self.assertEqual(status, 200)
         data = json.loads(body)
-        self.assertEqual(set(data["games"]), {"snake", "tanki", "sea-battle"})
+        self.assertEqual(
+            set(data["games"]),
+            {
+                "snake",
+                "tanki",
+                "sea-battle",
+                "solitaire",
+                "hill-climb",
+                "subway-runner",
+                "chess",
+            },
+        )
         self.assertEqual(data["games"]["snake"]["url"], "/snake/")
         self.assertEqual(data["games"]["tanki"]["url"], "/tanki/")
         self.assertEqual(data["games"]["sea-battle"]["url"], "/sea-battle/")
+        self.assertEqual(data["games"]["solitaire"]["url"], "/solitaire/")
+        self.assertTrue(data["games"]["solitaire"]["singleplayer"])
+        self.assertEqual(data["games"]["hill-climb"]["url"], "/hill-climb/")
+        self.assertEqual(data["games"]["subway-runner"]["url"], "/subway-runner/")
+        self.assertEqual(data["games"]["chess"]["url"], "/chess/")
+        self.assertTrue(data["games"]["chess"]["singleplayer"])
+        self.assertNotIn("rooms", data["games"]["solitaire"])
+        self.assertNotIn("rooms", data["games"]["chess"])
 
     async def test_games_served_under_prefixes(self) -> None:
         for game, marker, script in (
@@ -97,11 +131,125 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 status, _, _ = await http_get(self.port, f"/{game}/no-such-file")
                 self.assertEqual(status, 404)
 
+        status, headers, body = await http_get(self.port, "/favicon.ico")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["content-type"], "image/x-icon")
+        self.assertTrue(body.startswith(b"\x00\x00\x01\x00"))
+
         status, headers, _ = await http_get(self.port, "/snake")
         self.assertEqual(status, 301)
         self.assertEqual(headers["location"], "/snake/")
         status, _, _ = await http_get(self.port, "/other/")
         self.assertEqual(status, 404)
+
+    async def test_solo_games_served_under_prefixes(self) -> None:
+        cases = (
+            ("solitaire", "Косынка", "game.js"),
+            ("chess", "Шахматы", "engine.js"),
+            ("hill-climb", "Hill Climb", None),
+            ("subway-runner", "Subway Runner", None),
+        )
+        for game, marker, script in cases:
+            with self.subTest(game=game):
+                status, headers, body = await http_get(self.port, f"/{game}/")
+                self.assertEqual(status, 200)
+                self.assertIn("text/html", headers["content-type"])
+                page = body.decode()
+                self.assertIn(marker.lower(), page.lower())
+                if script:
+                    status, headers, body = await http_get(
+                        self.port, f"/{game}/{script}"
+                    )
+                    self.assertEqual(status, 200)
+                    self.assertIn("javascript", headers["content-type"])
+                    self.assertTrue(body)
+                    status, _, _ = await http_get(self.port, f"/{game}/style.css")
+                    self.assertEqual(status, 200)
+                    if game == "chess":
+                        self.assertIn('src="app.js"', page)
+                        status, headers, app_body = await http_get(
+                            self.port, f"/{game}/app.js"
+                        )
+                        self.assertEqual(status, 200)
+                        self.assertIn("javascript", headers["content-type"])
+                        self.assertIn(b"ChessEngine", app_body)
+                        status, _, test_page = await http_get(
+                            self.port, "/chess/tests/perft.html"
+                        )
+                        self.assertEqual(status, 200)
+                        self.assertIn("tests.js", test_page.decode())
+                        status, _, tests_js = await http_get(
+                            self.port, "/chess/tests/tests.js"
+                        )
+                        self.assertEqual(status, 200)
+                        self.assertIn(b"chessTestResults", tests_js)
+                status, headers, _ = await http_get(self.port, f"/{game}")
+                self.assertEqual(status, 301)
+                self.assertEqual(headers["location"], f"/{game}/")
+                status, _, _ = await http_get(self.port, f"/{game}/missing.js")
+                self.assertEqual(status, 404)
+                status, _, _ = await http_get(
+                    self.port, f"/{game}/../server.py"
+                )
+                self.assertEqual(status, 404)
+
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+        writer.write(
+            b"POST /solitaire/ HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            b"Content-Length: 0\r\n\r\n"
+        )
+        await writer.drain()
+        raw = await asyncio.wait_for(reader.read(), timeout=5)
+        writer.close()
+        self.assertEqual(int(raw.split(b" ", 2)[1]), 405)
+
+    async def test_subway_runner_record_api(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            record = Path(tmp) / "record.json"
+            self.gateway.record_path = record
+
+            status, headers, body = await http_get(
+                self.port, "/subway-runner/api/record"
+            )
+            self.assertEqual(status, 200)
+            self.assertIn("application/json", headers["content-type"])
+            self.assertEqual(json.loads(body), {"best": 0})
+
+            async def post_record(payload: dict) -> tuple[int, dict]:
+                data = json.dumps(payload).encode()
+                reader, writer = await asyncio.open_connection(
+                    "127.0.0.1", self.port
+                )
+                writer.write(
+                    (
+                        "POST /subway-runner/api/record HTTP/1.1\r\n"
+                        "Host: 127.0.0.1\r\n"
+                        "Content-Type: application/json\r\n"
+                        f"Content-Length: {len(data)}\r\n\r\n"
+                    ).encode()
+                    + data
+                )
+                await writer.drain()
+                raw = await asyncio.wait_for(reader.read(), timeout=5)
+                writer.close()
+                head, _, body = raw.partition(b"\r\n\r\n")
+                return int(head.split(b" ", 2)[1]), json.loads(body)
+
+            status, data = await post_record({"best": 420})
+            self.assertEqual(status, 200)
+            self.assertEqual(data, {"best": 420})
+            status, _, body = await http_get(
+                self.port, "/subway-runner/api/record"
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), {"best": 420})
+            status, data = await post_record({"best": -5})
+            self.assertEqual(status, 200)
+            self.assertEqual(data, {"best": 0})
+            status, _ = await post_record({"best": "abc"})
+            self.assertEqual(status, 400)
 
     async def test_sea_battle_tables_behind_gateway(self) -> None:
         self.gateway.set_port(self.port)

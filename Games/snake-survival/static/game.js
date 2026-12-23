@@ -58,6 +58,7 @@ function basePath() {
     serverStatus: $("server-status"),
     screenLobby: $("screen-lobby"),
     lobbyName: $("lobby-name"),
+    lobbyTarget: $("lobby-target"),
     lobbyCode: $("lobby-code"),
     copyLink: $("copy-link"),
     lobbyPlayers: $("lobby-players"),
@@ -1199,6 +1200,7 @@ function basePath() {
     if (!state.lobby) return;
     dom.lobbyName.textContent = state.lobby.name || "Комната";
     dom.lobbyCode.textContent = state.lobby.room;
+    if (dom.lobbyTarget) dom.lobbyTarget.textContent = state.lobby.targetWins || 3;
     const players = state.lobby.players || [];
     const me = getMe();
     const fragment = document.createDocumentFragment();
@@ -1304,18 +1306,20 @@ function basePath() {
       .sort((a, b) => (b.wins || 0) - (a.wins || 0))
       .map((player) => `${player.name} ${player.wins || 0}`)
       .join(" · ");
+    const targetWins = result.targetWins || state.lobby?.targetWins || 3;
+    const goal = `Первый до ${targetWins} побед.`;
     if (result.matchOver) {
       dom.resultSubtitle.textContent = scores
-        ? `Счёт матча: ${scores}. Первый до 3 побед.`
-        : "Первый до 3 побед.";
+        ? `Счёт матча: ${scores}. ${goal}`
+        : goal;
     } else if (result.draw) {
       dom.resultSubtitle.textContent = scores
         ? `Никто не получает победу. Счёт матча: ${scores}.`
         : "Никто не получает победу.";
     } else {
       dom.resultSubtitle.textContent = scores
-        ? `Счёт матча: ${scores}. Первый до 3 побед.`
-        : "Первый до 3 побед.";
+        ? `Счёт матча: ${scores}. ${goal}`
+        : goal;
     }
 
     const fragment = document.createDocumentFragment();
@@ -1411,10 +1415,15 @@ function basePath() {
     const snapshot = state.latestSnapshot;
     const roundNumber =
       state.round?.round || state.lobby?.roundNumber || 1;
-    const roomLabel = state.roomName || state.room || "—";
+    const roomLabel =
+      state.roomName && state.roomName !== "Комната"
+        ? state.roomName
+        : state.room || state.roomName || "—";
+    const targetWins =
+      state.round?.targetWins || state.lobby?.targetWins || 3;
     dom.hudRoom.textContent = `КОМНАТА ${roomLabel}`;
-    dom.hudRoom.title = roomLabel;
-    dom.hudRound.textContent = `РАУНД ${roundNumber} · ДО 3`;
+    dom.hudRoom.title = state.roomName || roomLabel;
+    dom.hudRound.textContent = `РАУНД ${roundNumber} · ДО ${targetWins}`;
 
     if (snapshot?.zone) {
       const warning = Boolean(snapshot.zone.warning);

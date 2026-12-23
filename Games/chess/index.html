@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050c13">
+  <title>Шахматы — офлайн</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <a class="back-btn" href="/" title="На главную" aria-label="На главную">←</a>
+      <div class="brand-mark" aria-hidden="true">♞</div>
+      <div class="brand-text">
+        <h1>Шахматы</h1>
+        <span>офлайн · с компьютером или вдвоём</span>
+      </div>
+      <div class="top-actions">
+        <span class="timer" id="timer" title="Время партии">00:00</span>
+        <button type="button" class="icon-btn" id="soundBtn" title="Звук" aria-label="Звук">🔊</button>
+        <button type="button" class="icon-btn" id="undoBtn" title="Отменить ход (U)" aria-label="Отменить ход" disabled>↶</button>
+        <button type="button" class="btn accent" id="newBtn">Новая партия</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="board-column" aria-label="Игровое поле">
+        <div class="player-bar" id="topBar">
+          <div class="avatar" id="topAvatar">🤖</div>
+          <div class="player-info">
+            <strong id="topName">Компьютер</strong>
+            <span id="topSub">чёрные · Средний</span>
+          </div>
+          <div class="captured" id="topCaptured" aria-label="Взятые фигуры"></div>
+        </div>
+
+        <div class="board-wrap">
+          <div class="board" id="board" role="grid" aria-label="Шахматная доска"></div>
+          <div class="promo hidden" id="promo" aria-label="Выберите фигуру для превращения">
+            <div class="promo-title">Превращение пешки</div>
+            <div class="promo-list" id="promoList"></div>
+          </div>
+          <div class="thinking-bar" id="thinkingBar" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+        </div>
+
+        <div class="player-bar" id="bottomBar">
+          <div class="avatar" id="bottomAvatar">🧑</div>
+          <div class="player-info">
+            <strong id="bottomName">Вы</strong>
+            <span id="bottomSub">белые · Средний</span>
+          </div>
+          <div class="captured" id="bottomCaptured" aria-label="Взятые фигуры"></div>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <section class="status-card" id="statusCard" aria-live="polite">
+          <div class="status-main">
+            <span class="status-dot" id="statusDot"></span>
+            <div class="status-text">
+              <div class="status-title" id="statusTitle">Ваш ход</div>
+              <div class="status-sub" id="statusSub">Выберите фигуру</div>
+            </div>
+          </div>
+          <div class="eval-badge" id="evalBadge" title="Материальный перевес белых">=</div>
+        </section>
+
+        <section class="panel moves-panel">
+          <div class="panel-head">
+            <h2>Ходы</h2>
+            <span class="badge" id="moveCount">0</span>
+          </div>
+          <div class="moves" id="moves">
+            <div class="moves-empty" id="movesEmpty">Партия только начинается</div>
+            <div class="moves-list" id="movesList"></div>
+          </div>
+        </section>
+
+        <section class="panel info-panel">
+          <div class="info-row"><span>Режим</span><b id="modeInfo">С компьютером</b></div>
+          <div class="info-row" id="levelRow"><span>Сложность</span><b id="levelInfo">Средний</b></div>
+          <div class="info-row"><span>Время</span><b id="timeInfo">00:00</b></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <div class="overlay hidden" id="newModal" role="dialog" aria-modal="true" aria-labelledby="newTitle">
+    <div class="modal">
+      <button type="button" class="modal-close" id="newClose" aria-label="Закрыть">×</button>
+      <p class="eyebrow">Новая партия</p>
+      <h2 id="newTitle">Настройте игру</h2>
+
+      <div class="field" id="modeField">
+        <label>Соперник</label>
+        <div class="segmented" id="modeGroup">
+          <button type="button" data-group="mode" data-value="ai" class="active">🤖 Компьютер</button>
+          <button type="button" data-group="mode" data-value="local">👥 Вдвоём</button>
+        </div>
+      </div>
+
+      <div class="field" id="sideField">
+        <label>Ваш цвет</label>
+        <div class="segmented" id="sideGroup">
+          <button type="button" data-group="side" data-value="w" class="active">♔ Белые</button>
+          <button type="button" data-group="side" data-value="b">♚ Чёрные</button>
+          <button type="button" data-group="side" data-value="random">🎲 Случайно</button>
+        </div>
+      </div>
+
+      <div class="field" id="levelField">
+        <label>Сложность</label>
+        <div class="segmented" id="levelGroup">
+          <button type="button" data-group="level" data-value="easy">Лёгкий</button>
+          <button type="button" data-group="level" data-value="medium" class="active">Средний</button>
+          <button type="button" data-group="level" data-value="hard">Сложный</button>
+        </div>
+      </div>
+
+      <p class="modal-note" id="localNote">
+        Играйте по очереди на одном устройстве — доска всегда повёрнута со стороны белых.
+      </p>
+
+      <button type="button" class="btn accent big" id="startBtn">Начать партию</button>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="resultModal" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+    <div class="modal result-modal">
+      <div class="result-icon" id="resultIcon" aria-hidden="true">♛</div>
+      <p class="eyebrow" id="resultEyebrow">Партия завершена</p>
+      <h2 id="resultTitle">Мат!</h2>
+      <p class="result-text" id="resultText"></p>
+      <p class="result-stats" id="resultStats"></p>
+      <div class="result-actions">
+        <button type="button" class="btn accent big" id="rematchBtn">Реванш</button>
+        <button type="button" class="btn big" id="settingsBtn">Настройки</button>
+        <button type="button" class="btn ghost big" id="closeResultBtn">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

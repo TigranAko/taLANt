@@ -25,6 +25,7 @@ function basePath() {
     soundBtn: $("sound-btn"),
     hudLeave: $("hud-leave"),
     scoreboard: $("scoreboard"),
+    killfeed: $("killfeed"),
     battleBanner: $("battle-banner"),
     respawnNote: $("respawn-note"),
     screenHome: $("screen-home"),
@@ -805,6 +806,7 @@ function basePath() {
     history.replaceState(null, "", url);
     hideCountdown();
     hideDisconnect();
+    if (dom.killfeed) dom.killfeed.replaceChildren();
     showScreen("home");
     updateServerStatus();
     updateButtons();
@@ -862,6 +864,7 @@ function basePath() {
     state.renderTanks.clear();
     state.effects = [];
     state.wasMyAlive = true;
+    dom.killfeed.replaceChildren();
     dom.hudMatch.textContent = `МАТЧ ${message.match || 1}`;
     dom.hudMode.textContent = state.controlMode === "classic" ? "КЛАССИКА" : "МЫШЬ";
     if (dom.hudMap) dom.hudMap.textContent = (playedMap || "ПОЛИГОН").toUpperCase();
@@ -1078,6 +1081,12 @@ function basePath() {
           spawnBurst(event.x, event.y, "#ffe7a3", 10, 1.5, now);
           state.effects.push({ kind: "explosion", x: event.x, y: event.y, color: event.color || "#ff9f43", start: now, duration: 380 });
           if (event.id === state.playerId) state.wasMyAlive = false;
+          if (event.killer && event.by && event.by !== event.id) {
+            const tanks = state.latestSnapshot?.tanks || [];
+            const victim = tanks.find((tank) => tank.id === event.id);
+            const killer = tanks.find((tank) => tank.id === event.by);
+            addKillFeed(event.killer, victim?.name || "Танк", killer?.color || event.color);
+          }
           break;
         }
         case "powerup": {
@@ -1124,6 +1133,30 @@ function basePath() {
   }
   function powerupLetter(kind) {
     return { shield: "З", speed: "С", rapid: "Р", triple: "Т" }[kind] || "?";
+  }
+
+  function addKillFeed(killer, victim, color) {
+    if (!dom.killfeed || !killer || !victim) return;
+    const item = document.createElement("div");
+    item.className = "kill-item";
+    const from = document.createElement("span");
+    from.className = "kill-killer";
+    from.textContent = killer;
+    from.style.color = color || "#ffb454";
+    const arrow = document.createElement("span");
+    arrow.className = "kill-arrow";
+    arrow.textContent = "→";
+    const to = document.createElement("span");
+    to.className = "kill-victim";
+    to.textContent = victim;
+    item.append(from, arrow, to);
+    dom.killfeed.prepend(item);
+    while (dom.killfeed.children.length > 4) dom.killfeed.lastElementChild.remove();
+    requestAnimationFrame(() => item.classList.add("show"));
+    setTimeout(() => {
+      item.classList.remove("show");
+      setTimeout(() => item.remove(), 240);
+    }, 3800);
   }
 
   // ------------------------------------------------------------------
@@ -1800,6 +1833,19 @@ function basePath() {
     const treadOffset = ((render.x + render.y) * cell * 1.8) % Math.max(1, cell * 0.22);
     ctx.save();
     ctx.translate(px0, py0);
+    ctx.save();
+    ctx.scale(1.35, 1.35);
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const ground = ctx.createRadialGradient(0, 0, cell * 0.05, 0, 0, cell * 0.62);
+    ground.addColorStop(0, rgba(base, isMe ? 0.2 : 0.1));
+    ground.addColorStop(1, rgba(base, 0));
+    ctx.fillStyle = ground;
+    ctx.beginPath();
+    ctx.arc(0, 0, cell * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
     if (isMe) {
       ctx.save();
@@ -1973,7 +2019,9 @@ function basePath() {
       ctx.restore();
     }
 
-    const fontSize = Math.max(9, Math.min(12, cell * 0.32));
+    ctx.restore();
+
+    const fontSize = Math.max(10, Math.min(13, cell * 0.38));
     const font = getComputedStyle(document.body).fontFamily || "sans-serif";
     ctx.font = `700 ${fontSize}px ${font}`;
     const text = tank.name + (isMe ? " · ВЫ" : "");
@@ -1982,7 +2030,7 @@ function basePath() {
     const gap = cell * 0.055;
     const padX = Math.max(5, cell * 0.12);
     const padY = Math.max(3, cell * 0.065);
-    const centerY = -cell * 0.82;
+    const centerY = -cell * 1.02;
     const boxW = textW + dot + gap + padX * 2;
     const boxH = fontSize + padY * 2;
     const boxX = -boxW / 2;
@@ -2132,7 +2180,7 @@ function basePath() {
       ctx.stroke();
       ctx.restore();
 
-      const size = cell * (0.31 + pulse * 0.012);
+      const size = cell * (0.355 + pulse * 0.012);
       const panel = ctx.createLinearGradient(0, -size, 0, size);
       panel.addColorStop(0, rgba(color, 0.34));
       panel.addColorStop(0.55, "rgba(9,21,34,0.92)");

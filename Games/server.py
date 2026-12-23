@@ -6,8 +6,8 @@
     python3 server.py --port 8080
 
 Один процесс и один порт: на главной странице выбирается игра, а каждая игра
-живёт по своему адресу (/snake/ и /tanki/). Интернет и сторонние пакеты не
-нужны — только стандартная библиотека Python.
+живёт по своему адресу (/snake/, /tanki/, /sea-battle/ и одиночные игры).
+Интернет и сторонние пакеты не нужны — только стандартная библиотека Python.
 """
 
 from __future__ import annotations
@@ -38,6 +38,32 @@ GAME_TITLES = {
     "tanki": "Танчики",
     "sea-battle": "Морской бой",
 }
+
+# Одиночные игры не требуют комнат и сети: это обычные статические сайты,
+# которые общий сервер раздаёт по своему префиксу.
+SOLO_GAMES = {
+    "solitaire": {
+        "title": "Косынка",
+        "dir": HERE / "solitaire-web",
+        "description": "Классический пасьянс",
+    },
+    "hill-climb": {
+        "title": "Hill Climb Racing",
+        "dir": HERE / "hill-climb",
+        "description": "Аркадные гонки по холмам",
+    },
+    "subway-runner": {
+        "title": "Subway Runner",
+        "dir": HERE / "subway-runner",
+        "description": "Бесконечный раннер",
+    },
+    "chess": {
+        "title": "Шахматы",
+        "dir": HERE / "chess",
+        "description": "Шахматы с компьютером или вдвоём",
+    },
+}
+SUBWAY_RECORD = HERE / "subway-runner" / "record.json"
 
 
 def log(message: str) -> None:
@@ -108,6 +134,22 @@ def load_game(name: str) -> Any:
 # ----------------------------------------------------------------------
 # HTTP-ответы и главная страница
 # ----------------------------------------------------------------------
+def read_best_score(path: Path) -> int:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return max(0, int(data.get("best", 0)))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0
+
+
+def write_best_score(path: Path, value: Any) -> int:
+    best = max(0, min(10**9, int(value)))
+    path.write_text(
+        json.dumps({"best": best}, ensure_ascii=False), encoding="utf-8"
+    )
+    return best
+
+
 def http_response(
     status: str,
     body: bytes = b"",
@@ -152,6 +194,37 @@ def static_response(path: str, method: str) -> bytes:
     if content_type.startswith("text/") or content_type in (
         "application/javascript",
         "application/json",
+    ):
+        content_type += "; charset=utf-8"
+    return http_response("200 OK", body, content_type, include_body=method != "HEAD")
+
+
+def solo_static_response(slug: str, target: str, method: str) -> bytes:
+    """Отдаёт файл одиночной игры из её папки (только GET/HEAD)."""
+    info = SOLO_GAMES[slug]
+    root = info["dir"].resolve()
+    route = unquote(urlsplit(target).path)
+    relative = route[len(f"/{slug}"):].lstrip("/") or "index.html"
+    parts = Path(relative).parts
+    if any(part in ("", ".", "..") or part.startswith(".") for part in parts):
+        return http_response("404 Not Found", b"Not found")
+    candidate = (root / relative).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        return http_response("404 Not Found", b"Not found")
+    if candidate.is_dir():
+        candidate = candidate / "index.html"
+    if not candidate.is_file():
+        return http_response("404 Not Found", b"Not found")
+    body = candidate.read_bytes()
+    content_type = (
+        mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
+    )
+    if content_type.startswith("text/") or content_type in (
+        "application/javascript",
+        "application/json",
+        "image/svg+xml",
     ):
         content_type += "; charset=utf-8"
     return http_response("200 OK", body, content_type, include_body=method != "HEAD")
@@ -210,6 +283,7 @@ class Gateway:
         self.hubs: dict[str, Any] = {}
         self.modules: dict[str, Any] = {}
         self.sea_app: Any = None
+        self.record_path: Path = SUBWAY_RECORD
 
     def load(self) -> None:
         for name in GAMES:
@@ -223,6 +297,8 @@ class Gateway:
             hub.start()
             self.hubs[name] = hub
             log(f"Игра «{GAME_TITLES[name]}» подключена на /{name}/")
+        for name, info in SOLO_GAMES.items():
+            log(f"Одиночная игра «{info['title']}» доступна на /{name}/")
 
     def set_port(self, port: int) -> None:
         """Сообщает «Морскому бою» адреса для ссылки-приглашения."""
@@ -257,7 +333,78 @@ class Gateway:
                 "rooms": stats["tables"],
                 "players": stats["players"],
             }
+        for name, info in SOLO_GAMES.items():
+            games[name] = {
+                "title": info["title"],
+                "url": f"/{name}/",
+                "singleplayer": True,
+            }
         return {"ok": True, "games": games}
+
+    async def _handle_record(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        method: str,
+        headers: dict[str, str],
+    ) -> None:
+        """Рекорд Subway Runner: GET/POST /subway-runner/api/record."""
+        if method in ("GET", "HEAD"):
+            payload = json.dumps(
+                {"best": read_best_score(self.record_path)},
+                separators=(",", ":"),
+            ).encode("utf-8")
+            writer.write(
+                http_response(
+                    "200 OK",
+                    payload,
+                    "application/json; charset=utf-8",
+                    include_body=method != "HEAD",
+                )
+            )
+            await writer.drain()
+            return
+        if method != "POST":
+            writer.write(
+                http_response("405 Method Not Allowed", b"Method not allowed")
+            )
+            await writer.drain()
+            return
+        try:
+            length = int(headers.get("content-length", "0") or "0")
+        except ValueError:
+            writer.write(http_response("400 Bad Request", b"Bad Content-Length"))
+            await writer.drain()
+            return
+        if length < 0 or length > self.MAX_BODY:
+            writer.write(http_response("413 Payload Too Large", b"Too large"))
+            await writer.drain()
+            return
+        try:
+            body = (
+                await asyncio.wait_for(reader.readexactly(length), timeout=10)
+                if length
+                else b"{}"
+            )
+            payload = json.loads(body.decode("utf-8") or "{}")
+            best = write_best_score(self.record_path, payload.get("best", 0))
+        except (asyncio.IncompleteReadError, asyncio.TimeoutError):
+            return
+        except (ValueError, TypeError, AttributeError, UnicodeDecodeError, OSError):
+            writer.write(
+                http_response(
+                    "400 Bad Request",
+                    json.dumps({"error": "bad record"}).encode("utf-8"),
+                    "application/json; charset=utf-8",
+                )
+            )
+            await writer.drain()
+            return
+        response = json.dumps({"best": best}, separators=(",", ":")).encode("utf-8")
+        writer.write(
+            http_response("200 OK", response, "application/json; charset=utf-8")
+        )
+        await writer.drain()
 
     async def _handle_sea_battle(
         self,
@@ -341,7 +488,10 @@ class Gateway:
 
             if route == "/health":
                 payload = json.dumps(
-                    {"ok": True, "games": sorted(self.modules)},
+                    {
+                        "ok": True,
+                        "games": sorted([*self.modules, *SOLO_GAMES]),
+                    },
                     separators=(",", ":"),
                 ).encode()
                 writer.write(
@@ -356,6 +506,40 @@ class Gateway:
                 writer.write(
                     http_response("200 OK", payload, "application/json; charset=utf-8")
                 )
+                await writer.drain()
+                return
+            if route == "/favicon.ico":
+                icon = STATIC / "favicon.ico"
+                if icon.is_file():
+                    writer.write(
+                        http_response("200 OK", icon.read_bytes(), "image/x-icon")
+                    )
+                else:
+                    writer.write(http_response("404 Not Found", b"Not found"))
+                await writer.drain()
+                return
+
+            solo = route.split("/", 2)[1] if route.startswith("/") else ""
+            if solo in SOLO_GAMES:
+                if route == f"/{solo}":
+                    writer.write(
+                        http_response(
+                            "301 Moved Permanently",
+                            b"",
+                            extra_headers={"Location": f"/{solo}/"},
+                        )
+                    )
+                    await writer.drain()
+                    return
+                if route == "/subway-runner/api/record":
+                    await self._handle_record(reader, writer, method, headers)
+                    return
+                if method not in ("GET", "HEAD"):
+                    writer.write(
+                        http_response("405 Method Not Allowed", b"Only GET is allowed")
+                    )
+                else:
+                    writer.write(solo_static_response(solo, target, method))
                 await writer.drain()
                 return
 
@@ -443,6 +627,8 @@ async def run_server(host: str, port: int) -> None:
     log(f"Змейка:      http://localhost:{actual_port}/snake/")
     log(f"Танчики:     http://localhost:{actual_port}/tanki/")
     log(f"Морской бой: http://localhost:{actual_port}/sea-battle/")
+    for name, info in SOLO_GAMES.items():
+        log(f"{info['title']}: http://localhost:{actual_port}/{name}/")
     loopback_only = host in ("localhost", "::1") or host.startswith("127.")
     if loopback_only:
         log("Внимание: сервер слушает только этот компьютер.")
@@ -469,7 +655,7 @@ async def run_server(host: str, port: int) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Единый локальный сервер для «Змейки», «Танчиков» и «Морсокой бой»"
+        description="Единый локальный сервер для сетевых и одиночных браузерных игр"
     )
     parser.add_argument("--host", default="0.0.0.0", help="адрес прослушивания")
     parser.add_argument("--port", type=int, default=27413, help="порт (по умолчанию 27413)")

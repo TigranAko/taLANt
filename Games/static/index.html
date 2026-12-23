@@ -199,6 +199,40 @@
     .card.snake { --accent: var(--lime); --glow: rgba(167, 255, 94, 0.45); }
     .card.tanki { --accent: var(--amber); --glow: rgba(255, 184, 94, 0.45); }
     .card.sea { --accent: var(--cyan); --glow: rgba(94, 231, 255, 0.45); }
+    .card.solitaire { --accent: #ff7a9c; --glow: rgba(255, 122, 156, 0.45); }
+    .card.hill { --accent: #7ee787; --glow: rgba(126, 231, 135, 0.42); }
+    .card.runner { --accent: #b794ff; --glow: rgba(183, 148, 255, 0.45); }
+    .card.chess { --accent: #ffd27a; --glow: rgba(255, 210, 122, 0.45); }
+    .card.chess .icon { color: #ffe1a3; font-family: "DejaVu Sans", "Noto Sans Symbols 2", "Segoe UI Symbol", serif; }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px 20px;
+      flex-wrap: wrap;
+      margin: clamp(30px, 4.5vw, 52px) 0 18px;
+    }
+
+    .section-head h2 {
+      margin: 0;
+      font-size: clamp(22px, 2.6vw, 32px);
+      letter-spacing: -0.025em;
+    }
+
+    .section-head h2 span { color: var(--cyan); }
+
+    .section-head p {
+      margin: 0;
+      color: var(--muted);
+      font: 700 11px/1.4 var(--mono);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+
+    .solo-games { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .solo-games .card { min-height: 270px; }
+    .solo-games .card p { font-size: 14.5px; }
 
     .icon {
       display: grid;
@@ -285,6 +319,7 @@
       body { padding: 18px; }
       header { margin-bottom: 22px; }
       .card { min-height: 290px; border-radius: 22px; }
+      .solo-games { grid-template-columns: 1fr; }
       .status { order: -1; }
       .footer { flex-direction: column; }
     }
@@ -303,7 +338,8 @@
         <p class="lead">
           Один сервер для всех игр. Запустите его на одном компьютере, откройте
           этот адрес на телефонах и ноутбуках в той же Wi‑Fi‑сети — и играйте
-          в «Змейку», «Танчики» или «Морской бой».
+          с друзьями в «Змейку», «Танчики» и «Морской бой», а в одиночные игры —
+          пасьянс, шахматы, гонки и раннер — в любое время.
         </p>
       </div>
       <div class="status" id="status" role="status" aria-live="polite">
@@ -312,7 +348,8 @@
       </div>
     </header>
 
-    <main class="games">
+    <main>
+      <section class="games" aria-label="Сетевые игры">
       <a class="card snake" href="/snake/">
         <div class="icon" aria-hidden="true">🐍</div>
         <h2>Змейка: выживание</h2>
@@ -360,12 +397,87 @@
         </div>
         <div class="play">Играть <span class="arrow">→</span></div>
       </a>
+      </section>
+
+      <div class="section-head">
+        <h2>Одиночные <span>игры</span></h2>
+        <p>1 игрок · без комнат и ожидания · работают офлайн</p>
+      </div>
+
+      <section class="games solo-games" aria-label="Одиночные игры">
+        <a class="card solitaire" href="/solitaire/">
+          <div class="icon" aria-hidden="true">🃏</div>
+          <h2>Косынка</h2>
+          <p>
+            Классический пасьянс: разложите все четыре масти от аса до короля.
+            Перетаскивайте карты, отменяйте ходы и выбирайте раздачу по одной
+            или по три.
+          </p>
+          <div class="tags">
+            <span class="tag">1 игрок</span>
+            <span class="tag">без сети</span>
+            <span class="tag">отмена ходов</span>
+            <span class="tag">мышь и касания</span>
+          </div>
+          <div class="play">Играть <span class="arrow">→</span></div>
+        </a>
+
+        <a class="card chess" href="/chess/">
+          <div class="icon" aria-hidden="true">♞</div>
+          <h2>Шахматы</h2>
+          <p>
+            Классические шахматы с компьютером трёх уровней сложности или
+            вдвоём за одним устройством. Все правила, рокировка, взятие на
+            проходе, превращение пешки, отмена ходов и история партии.
+          </p>
+          <div class="tags">
+            <span class="tag">1–2 игрока</span>
+            <span class="tag">3 сложности</span>
+            <span class="tag">отмена ходов</span>
+            <span class="tag">мышь и касания</span>
+          </div>
+          <div class="play">Играть <span class="arrow">→</span></div>
+        </a>
+
+        <a class="card hill" href="/hill-climb/">
+          <div class="icon" aria-hidden="true">🏔️</div>
+          <h2>Hill Climb Racing</h2>
+          <p>
+            Аркадные заезды по холмам Кавказа, дюн и Альп: три машины, монеты,
+            канистры с топливом и улучшения. Рекорды сохраняются в браузере.
+          </p>
+          <div class="tags">
+            <span class="tag">1 игрок</span>
+            <span class="tag">3 карты</span>
+            <span class="tag">3 машины</span>
+            <span class="tag">рекорды</span>
+          </div>
+          <div class="play">Играть <span class="arrow">→</span></div>
+        </a>
+
+        <a class="card runner" href="/subway-runner/">
+          <div class="icon" aria-hidden="true">🏃</div>
+          <h2>Subway Runner</h2>
+          <p>
+            Бесконечный раннер по ночному Еревану: три полосы, поезда, барьеры,
+            монеты и бонусы. Скорость растёт с каждой секундой.
+          </p>
+          <div class="tags">
+            <span class="tag">1 игрок</span>
+            <span class="tag">3 полосы</span>
+            <span class="tag">рекорды</span>
+            <span class="tag">телефон</span>
+          </div>
+          <div class="play">Играть <span class="arrow">→</span></div>
+        </a>
+      </section>
     </main>
 
     <footer class="footer">
       <div>
         Открывайте адрес <code id="origin">http://localhost:27413</code> на всех
-        устройствах. Ссылки на комнаты подставляются автоматически.
+        устройствах. Ссылки на комнаты подставляются автоматически, а одиночные
+        игры работают без комнат и без интернета.
       </div>
       <div>
         Остановка сервера — <code>Ctrl+C</code> в терминале.

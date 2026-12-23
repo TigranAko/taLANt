@@ -1,5 +1,5 @@
 [Unit]
-Description=Локальный игровой сервер (Змейка, Танчики, Морской бой)
+Description=Локальный игровой сервер (сетевые и одиночные игры)
 Documentation=file://%h/Games/README.md
 After=network.target
 

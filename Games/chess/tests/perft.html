@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Шахматы — проверка движка</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 18px;
+      min-height: 100vh;
+      font-family: "DejaVu Sans Mono", "Consolas", monospace;
+      font-size: 14px;
+      line-height: 1.6;
+      color: #d8eef2;
+      background: radial-gradient(circle at 20% 0%, #103342, #071720 60%);
+    }
+    main { max-width: 880px; margin: 0 auto; }
+    a { color: #ffd27a; }
+    h1 { margin: 10px 0 18px; font-size: 22px; }
+    pre {
+      margin: 0;
+      padding: 18px;
+      overflow-x: auto;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 16px;
+      background: rgba(4, 14, 21, 0.8);
+      white-space: pre-wrap;
+    }
+    .ok { color: #7ee787; }
+    .fail { color: #ff7a9c; }
+    .muted { color: #8fb1be; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="../">← К шахматам</a>
+    <h1>Проверка шахматного движка</h1>
+    <pre id="out">Выполняется…</pre>
+  </main>
+  <script src="../engine.js"></script>
+  <script src="tests.js"></script>
+</body>
+</html>
