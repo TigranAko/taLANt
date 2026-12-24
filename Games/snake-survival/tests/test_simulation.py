@@ -8,9 +8,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from simulation import (  # noqa: E402
+    BLITZ_MAX_SECONDS,
+    BLITZ_MOVE_EVERY,
+    BLITZ_SHRINK_INTERVAL,
+    BLITZ_SHRINK_START,
+    BLITZ_SHRINK_WARNING,
+    DEFAULT_SETTINGS,
     GRID_H,
     GRID_W,
     FIELD_PRESETS,
+    MODES,
     normalize_settings,
     PlayerSpec,
     Round,
@@ -161,6 +168,119 @@ class RoundTests(unittest.TestCase):
         self.round.remove_player("p1")
         self.assertGreaterEqual(len(self.round.foods), 4)
 
+    def test_default_round_is_survival_mode(self) -> None:
+        self.assertEqual(self.round.mode, "survival")
+        self.assertEqual(self.round.move_every, 2)
+        self.assertEqual(self.round.shrink_start, 45.0)
+        self.assertEqual(self.round.shrink_interval, 8.0)
+        self.assertIsNone(self.round.time_limit)
+        self.assertEqual(self.round.next_shrink_at, 45.0)
+
+    def test_classic_mode_never_shrinks(self) -> None:
+        round_ = Round(players(), seed=3, settings={"mode": "classic"})
+        self.assertEqual(round_.mode, "classic")
+        self.assertIsNone(round_.next_shrink_at)
+        self.assertIsNone(round_.time_limit)
+        initial_zone = round_.zone.as_dict()
+        round_.tick = int(120 * 30)
+        round_.elapsed = round_.tick / 30
+        round_.step()
+        self.assertEqual(round_.zone.as_dict(), initial_zone)
+        self.assertFalse(round_.finished)
+        self.assertFalse(round_.warning)
+        snapshot = round_.snapshot()
+        self.assertEqual(snapshot["mode"], "classic")
+        self.assertEqual(snapshot["settings"]["mode"], "classic")
+        self.assertIsNone(snapshot["zone"]["nextShrinkIn"])
+        self.assertFalse(snapshot["zone"]["warning"])
+        self.assertFalse(any(e["type"] == "shrink" for e in snapshot["events"]))
+
+    def test_classic_mode_still_moves_and_has_walls(self) -> None:
+        round_ = Round(
+            players(),
+            seed=4,
+            settings={"mode": "classic", "speed": "fast"},
+        )
+        snake = round_.snakes[0]
+        start = snake.head
+        round_.step()
+        self.assertEqual(snake.head, (start[0] + 1, start[1]))
+        snake.cells = [(1, 0), (2, 0), (3, 0), (4, 0)]
+        snake.direction = "up"
+        round_.zone = Zone(0, 0, GRID_W - 1, GRID_H - 1)
+        round_.foods.clear()
+        round_._replenish_food = lambda: None  # type: ignore[method-assign]
+        round_._move()
+        self.assertFalse(snake.alive)
+        self.assertEqual(snake.death_cause, "wall")
+
+    def test_blitz_mode_has_fast_rules(self) -> None:
+        round_ = Round(players(), seed=5, settings={"mode": "blitz"})
+        self.assertEqual(round_.mode, "blitz")
+        self.assertEqual(round_.move_every, BLITZ_MOVE_EVERY)
+        self.assertEqual(round_.shrink_start, BLITZ_SHRINK_START)
+        self.assertEqual(round_.shrink_interval, BLITZ_SHRINK_INTERVAL)
+        self.assertEqual(round_.shrink_warning, BLITZ_SHRINK_WARNING)
+        self.assertEqual(round_.time_limit, BLITZ_MAX_SECONDS)
+        self.assertEqual(round_.next_shrink_at, BLITZ_SHRINK_START)
+        self.assertGreaterEqual(len(round_.foods), 6)
+        snake = round_.snakes[0]
+        start = snake.head
+        round_.step()
+        self.assertEqual(snake.head, (start[0] + 1, start[1]))
+
+    def test_blitz_shrinks_earlier_than_survival(self) -> None:
+        round_ = Round(players(), seed=6, settings={"mode": "blitz"})
+        round_.tick = int(BLITZ_SHRINK_START * 30) - 1
+        round_.elapsed = round_.tick / 30
+        round_.step()
+        self.assertEqual(round_.zone.x0, 2)
+        self.assertEqual(round_.zone.y0, 2)
+        self.assertTrue(any(e["type"] == "shrink" for e in round_.events))
+        self.assertEqual(
+            round_.next_shrink_at, BLITZ_SHRINK_START + BLITZ_SHRINK_INTERVAL
+        )
+
+    def test_blitz_time_limit_picks_food_leader(self) -> None:
+        round_ = Round(players(), seed=7, settings={"mode": "blitz"})
+        first, second = round_.snakes
+        first.food = 1
+        second.food = 4
+        round_.next_shrink_at = None
+        round_.tick = int(BLITZ_MAX_SECONDS * 30) - 1
+        round_.elapsed = round_.tick / 30
+        round_.step()
+        self.assertTrue(round_.finished)
+        self.assertEqual(round_.winner_ids, [second.id])
+        self.assertTrue(any(e["type"] == "timeout" for e in round_.events))
+
+    def test_blitz_time_limit_allows_tied_leaders(self) -> None:
+        round_ = Round(players(), seed=8, settings={"mode": "blitz"})
+        first, second = round_.snakes
+        first.food = 3
+        second.food = 3
+        round_.next_shrink_at = None
+        round_.tick = int(BLITZ_MAX_SECONDS * 30) - 1
+        round_.elapsed = round_.tick / 30
+        round_.step()
+        self.assertTrue(round_.finished)
+        self.assertEqual(set(round_.winner_ids), {first.id, second.id})
+
+    def test_blitz_warning_uses_blitz_window(self) -> None:
+        round_ = Round(players(), seed=9, settings={"mode": "blitz"})
+        round_.elapsed = BLITZ_SHRINK_START - BLITZ_SHRINK_WARNING + 0.1
+        self.assertTrue(round_.warning)
+        round_.elapsed = BLITZ_SHRINK_START - BLITZ_SHRINK_WARNING - 0.5
+        self.assertFalse(round_.warning)
+
+    def test_remove_player_ends_round_in_classic_and_blitz(self) -> None:
+        for mode in ("classic", "blitz"):
+            with self.subTest(mode=mode):
+                round_ = Round(players(), seed=10, settings={"mode": mode})
+                round_.remove_player("p1")
+                self.assertTrue(round_.finished)
+                self.assertEqual(round_.winner_ids, ["p0"])
+
 
 class SettingsTests(unittest.TestCase):
     def test_normalize_settings_accepts_valid_values(self):
@@ -171,6 +291,7 @@ class SettingsTests(unittest.TestCase):
                 "speed": "slow",
                 "startLength": 6,
                 "targetWins": 5,
+                "mode": "blitz",
             }
         )
         self.assertEqual(settings["field"], "large")
@@ -178,6 +299,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings["speed"], "slow")
         self.assertEqual(settings["startLength"], 6)
         self.assertEqual(settings["targetWins"], 5)
+        self.assertEqual(settings["mode"], "blitz")
 
     def test_normalize_settings_rejects_garbage(self):
         settings = normalize_settings(
@@ -187,6 +309,7 @@ class SettingsTests(unittest.TestCase):
                 "speed": "warp",
                 "startLength": "много",
                 "targetWins": 99,
+                "mode": "battle-royale",
             }
         )
         self.assertEqual(settings["field"], "classic")
@@ -194,6 +317,37 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings["speed"], "normal")
         self.assertEqual(settings["startLength"], 4)
         self.assertEqual(settings["targetWins"], 3)
+        self.assertEqual(settings["mode"], "survival")
+
+    def test_mode_defaults_to_survival_and_keeps_legacy_keys(self):
+        self.assertEqual(DEFAULT_SETTINGS["mode"], "survival")
+        self.assertEqual(MODES, ("survival", "classic", "blitz"))
+        legacy = {
+            "field": "small",
+            "shrink": "calm",
+            "speed": "fast",
+            "startLength": 3,
+            "targetWins": 2,
+        }
+        settings = normalize_settings(legacy)
+        for key, value in legacy.items():
+            self.assertEqual(settings[key], value)
+        self.assertEqual(settings["mode"], "survival")
+        self.assertEqual(
+            normalize_settings(None),
+            {
+                "field": "classic",
+                "shrink": "normal",
+                "speed": "normal",
+                "startLength": 4,
+                "targetWins": 3,
+                "mode": "survival",
+            },
+        )
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                settings = normalize_settings({"mode": mode})
+                self.assertEqual(settings["mode"], mode)
 
     def test_custom_field_changes_round_and_spawns(self):
         for field, (width, height) in FIELD_PRESETS.items():

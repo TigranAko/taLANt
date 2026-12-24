@@ -21,6 +21,11 @@ function basePath() {
     medium: "Средний",
     hard: "Тяжёлый",
   };
+  const MODE_LABELS = {
+    survival: "Выживание",
+    classic: "Классика",
+    blitz: "Блиц",
+  };
   const botPanels = [];
 
   const $ = (id) => document.getElementById(id);
@@ -49,6 +54,7 @@ function basePath() {
     snakeSpeed: $("snake-speed"),
     startLength: $("start-length"),
     targetWins: $("target-wins"),
+    gameMode: $("game-mode"),
     roomsList: $("rooms-list"),
     roomsCount: $("rooms-count"),
     roomInput: $("room-input"),
@@ -59,6 +65,8 @@ function basePath() {
     screenLobby: $("screen-lobby"),
     lobbyName: $("lobby-name"),
     lobbyTarget: $("lobby-target"),
+    lobbyModeLabel: $("lobby-mode-label"),
+    lobbyMode: $("lobby-mode"),
     lobbyCode: $("lobby-code"),
     copyLink: $("copy-link"),
     lobbyPlayers: $("lobby-players"),
@@ -166,6 +174,8 @@ function basePath() {
     shakeUntil: 0,
     shakePower: 0,
     zoneFlashUntil: 0,
+    scoreboardSig: "",
+    backdrop: null,
     lastFrame: performance.now(),
     idleTime: 0,
     lastHudAt: 0,
@@ -249,21 +259,46 @@ function basePath() {
     return Math.max(min, Math.min(max, value));
   }
 
+  const colorCache = new Map();
+
+  function modeLabel(mode) {
+    return MODE_LABELS[mode] || MODE_LABELS.survival;
+  }
+
+  function currentMode() {
+    return (
+      state.round?.mode ||
+      state.round?.settings?.mode ||
+      state.lobby?.settings?.mode ||
+      state.lobby?.mode ||
+      "survival"
+    );
+  }
+
+  function setText(element, text) {
+    if (element && element.textContent !== text) element.textContent = text;
+  }
+
   function rgba(hex, alpha) {
-    const value = hex.replace("#", "");
-    const full =
-      value.length === 3
-        ? value
-            .split("")
-            .map((part) => part + part)
-            .join("")
-        : value;
-    const number = parseInt(full, 16);
-    if (!Number.isFinite(number)) return `rgba(94,231,255,${alpha})`;
-    const r = (number >> 16) & 255;
-    const g = (number >> 8) & 255;
-    const b = number & 255;
-    return `rgba(${r},${g},${b},${alpha})`;
+    let rgb = colorCache.get(hex);
+    if (rgb === undefined) {
+      const value = String(hex || "").replace("#", "");
+      const full =
+        value.length === 3
+          ? value
+              .split("")
+              .map((part) => part + part)
+              .join("")
+          : value;
+      const number = parseInt(full, 16);
+      if (!Number.isFinite(number)) {
+        rgb = "94,231,255";
+      } else {
+        rgb = `${(number >> 16) & 255},${(number >> 8) & 255},${number & 255}`;
+      }
+      colorCache.set(hex, rgb);
+    }
+    return `rgba(${rgb},${alpha})`;
   }
 
   function formatClock(seconds) {
@@ -436,6 +471,7 @@ function basePath() {
     dom.joinBtn.disabled = !state.wsOpen;
     dom.readyBtn.disabled = !state.wsOpen;
     dom.resultReady.disabled = !state.wsOpen;
+    if (dom.lobbyMode) syncLobbyMode();
     renderRooms();
   }
 
@@ -462,6 +498,7 @@ function basePath() {
       speed: dom.snakeSpeed ? dom.snakeSpeed.value : "normal",
       startLength: Number(dom.startLength ? dom.startLength.value : 4),
       targetWins: Number(dom.targetWins ? dom.targetWins.value : 3),
+      mode: dom.gameMode ? dom.gameMode.value : "survival",
     };
   }
 
@@ -634,6 +671,12 @@ function basePath() {
       const players = document.createElement("span");
       players.textContent = `${room.players}/${room.maxPlayers}`;
       meta.append(code, players);
+      if (room.mode) {
+        const mode = document.createElement("span");
+        mode.className = "room-item-mode";
+        mode.textContent = modeLabel(room.mode);
+        meta.appendChild(mode);
+      }
       if (room.state === "playing" && room.round) {
         const round = document.createElement("span");
         round.textContent = `РАУНД ${room.round}`;
@@ -671,6 +714,30 @@ function basePath() {
     updateButtons();
   }
 
+  function syncLobbyMode() {
+    const mode = state.lobby?.settings?.mode || state.lobby?.mode || "survival";
+    if (dom.lobbyModeLabel) dom.lobbyModeLabel.textContent = modeLabel(mode);
+    if (dom.lobbyMode) {
+      if (dom.lobbyMode.value !== mode && document.activeElement !== dom.lobbyMode) {
+        dom.lobbyMode.value = mode;
+      }
+      const editable =
+        state.wsOpen &&
+        (state.lobby?.state === "lobby" || state.lobby?.state === "results");
+      dom.lobbyMode.disabled = !editable;
+    }
+  }
+
+  function updateRoomMode() {
+    if (!state.lobby || !state.wsOpen || !dom.lobbyMode) return;
+    const mode = dom.lobbyMode.value;
+    sfx.click();
+    send({
+      type: "update_settings",
+      settings: { ...(state.lobby.settings || {}), mode },
+    });
+  }
+
   function onLobby(message) {
     state.lobby = message;
     state.stateName = message.state;
@@ -682,6 +749,7 @@ function basePath() {
       W = size[0];
       H = size[1];
     }
+    syncLobbyMode();
     state.countdownValue = message.countdown || 0;
     const me = (message.players || []).find(
       (player) => player.id === message.you
@@ -732,6 +800,7 @@ function basePath() {
     state.shakeUntil = 0;
     state.shakePower = 0;
     state.zoneFlashUntil = 0;
+    state.scoreboardSig = "";
     hideToast();
 
     if (state.lobby) {
@@ -930,6 +999,7 @@ function basePath() {
     state.countdownValue = 0;
     state.myAlive = true;
     state.myDeathNotified = false;
+    state.scoreboardSig = "";
     safeRemove("snake_room");
     clearRoomUrl();
     hideCountdown();
@@ -1201,6 +1271,7 @@ function basePath() {
     dom.lobbyName.textContent = state.lobby.name || "Комната";
     dom.lobbyCode.textContent = state.lobby.room;
     if (dom.lobbyTarget) dom.lobbyTarget.textContent = state.lobby.targetWins || 3;
+    syncLobbyMode();
     const players = state.lobby.players || [];
     const me = getMe();
     const fragment = document.createDocumentFragment();
@@ -1307,7 +1378,8 @@ function basePath() {
       .map((player) => `${player.name} ${player.wins || 0}`)
       .join(" · ");
     const targetWins = result.targetWins || state.lobby?.targetWins || 3;
-    const goal = `Первый до ${targetWins} побед.`;
+    const mode = result.mode || currentMode();
+    const goal = `Первый до ${targetWins} побед. Режим: ${modeLabel(mode).toLowerCase()}.`;
     if (result.matchOver) {
       dom.resultSubtitle.textContent = scores
         ? `Счёт матча: ${scores}. ${goal}`
@@ -1421,25 +1493,34 @@ function basePath() {
         : state.room || state.roomName || "—";
     const targetWins =
       state.round?.targetWins || state.lobby?.targetWins || 3;
-    dom.hudRoom.textContent = `КОМНАТА ${roomLabel}`;
-    dom.hudRoom.title = state.roomName || roomLabel;
-    dom.hudRound.textContent = `РАУНД ${roundNumber} · ДО ${targetWins}`;
+    const mode = snapshot?.mode || currentMode();
+    setText(dom.hudRoom, `КОМНАТА ${roomLabel}`);
+    if (dom.hudRoom.title !== (state.roomName || roomLabel)) {
+      dom.hudRoom.title = state.roomName || roomLabel;
+    }
+    setText(
+      dom.hudRound,
+      `РАУНД ${roundNumber} · ДО ${targetWins} · ${modeLabel(mode).toUpperCase()}`
+    );
 
     if (snapshot?.zone) {
       const warning = Boolean(snapshot.zone.warning);
       dom.zoneWarning.classList.toggle("hidden", !warning);
-      if (warning) {
-        dom.hudZone.textContent = "СЖАТИЕ СЕЙЧАС";
+      if (mode === "classic") {
+        setText(dom.hudZone, "ЗОНА СТАТИЧНА");
+      } else if (warning) {
+        setText(dom.hudZone, "СЖАТИЕ СЕЙЧАС");
       } else if (snapshot.zone.nextShrinkIn != null) {
-        dom.hudZone.textContent = `СЖАТИЕ ЧЕРЕЗ ${formatClock(
-          snapshot.zone.nextShrinkIn
-        )}`;
+        setText(
+          dom.hudZone,
+          `СЖАТИЕ ЧЕРЕЗ ${formatClock(snapshot.zone.nextShrinkIn)}`
+        );
       } else {
-        dom.hudZone.textContent = "ЗОНА НА МИНИМУМЕ";
+        setText(dom.hudZone, "ЗОНА НА МИНИМУМЕ");
       }
     } else {
       dom.zoneWarning.classList.add("hidden");
-      dom.hudZone.textContent = "ОЖИДАНИЕ СТАРТА";
+      setText(dom.hudZone, "ОЖИДАНИЕ СТАРТА");
     }
 
     const winsById = new Map();
@@ -1457,32 +1538,43 @@ function basePath() {
         if ((b.food || 0) !== (a.food || 0)) return (b.food || 0) - (a.food || 0);
         return a.name.localeCompare(b.name);
       });
-    const fragment = document.createDocumentFragment();
-    for (const snake of rows) {
-      const row = document.createElement("div");
-      row.className = "score-row";
-      if (!snake.alive) row.classList.add("dead");
-      if (snake.id === state.playerId) row.classList.add("me");
-      if (snake.isBot) row.classList.add("bot");
-      row.style.setProperty("--player-color", snake.color);
+    const signature = rows
+      .map(
+        (snake) =>
+          `${snake.id}:${snake.alive ? 1 : 0}:${snake.food || 0}:${
+            winsById.get(snake.id) || 0
+          }:${snake.color}:${snake.name}`
+      )
+      .join("|");
+    if (signature !== state.scoreboardSig) {
+      state.scoreboardSig = signature;
+      const fragment = document.createDocumentFragment();
+      for (const snake of rows) {
+        const row = document.createElement("div");
+        row.className = "score-row";
+        if (!snake.alive) row.classList.add("dead");
+        if (snake.id === state.playerId) row.classList.add("me");
+        if (snake.isBot) row.classList.add("bot");
+        row.style.setProperty("--player-color", snake.color);
 
-      const dot = document.createElement("span");
-      dot.className = "score-dot";
-      const name = document.createElement("span");
-      name.className = "score-name";
-      name.textContent = snake.name;
-      const food = document.createElement("span");
-      food.className = "score-food";
-      food.textContent = `×${snake.food || 0}`;
-      food.title = "Съедено еды";
-      const wins = document.createElement("span");
-      wins.className = "score-wins";
-      wins.textContent = `★${winsById.get(snake.id) || 0}`;
-      wins.title = "Победы в раундах";
-      row.append(dot, name, food, wins);
-      fragment.appendChild(row);
+        const dot = document.createElement("span");
+        dot.className = "score-dot";
+        const name = document.createElement("span");
+        name.className = "score-name";
+        name.textContent = snake.name;
+        const food = document.createElement("span");
+        food.className = "score-food";
+        food.textContent = `×${snake.food || 0}`;
+        food.title = "Съедено еды";
+        const wins = document.createElement("span");
+        wins.className = "score-wins";
+        wins.textContent = `★${winsById.get(snake.id) || 0}`;
+        wins.title = "Победы в раундах";
+        row.append(dot, name, food, wins);
+        fragment.appendChild(row);
+      }
+      dom.scoreboard.replaceChildren(fragment);
     }
-    dom.scoreboard.replaceChildren(fragment);
   }
 
   async function copyRoomLink() {
@@ -1571,38 +1663,45 @@ function basePath() {
 
   function drawBackdrop(ctx, layout) {
     const { width, height } = layout;
-    const base = ctx.createLinearGradient(0, 0, width, height);
-    base.addColorStop(0, "#03080d");
-    base.addColorStop(0.52, "#07131b");
-    base.addColorStop(1, "#040a10");
-    ctx.fillStyle = base;
-    ctx.fillRect(0, 0, width, height);
+    const key = `${width}x${height}`;
+    let backdrop = state.backdrop;
+    if (!backdrop || backdrop.key !== key) {
+      const base = ctx.createLinearGradient(0, 0, width, height);
+      base.addColorStop(0, "#03080d");
+      base.addColorStop(0.52, "#07131b");
+      base.addColorStop(1, "#040a10");
 
-    const glow = ctx.createRadialGradient(
-      width * 0.18,
-      height * 0.12,
-      0,
-      width * 0.18,
-      height * 0.12,
-      Math.max(width, height) * 0.7
-    );
-    glow.addColorStop(0, "rgba(94,231,255,0.12)");
-    glow.addColorStop(0.5, "rgba(94,231,255,0.025)");
-    glow.addColorStop(1, "rgba(94,231,255,0)");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, width, height);
+      const glow = ctx.createRadialGradient(
+        width * 0.18,
+        height * 0.12,
+        0,
+        width * 0.18,
+        height * 0.12,
+        Math.max(width, height) * 0.7
+      );
+      glow.addColorStop(0, "rgba(94,231,255,0.12)");
+      glow.addColorStop(0.5, "rgba(94,231,255,0.025)");
+      glow.addColorStop(1, "rgba(94,231,255,0)");
 
-    const pinkGlow = ctx.createRadialGradient(
-      width * 0.88,
-      height * 0.82,
-      0,
-      width * 0.88,
-      height * 0.82,
-      Math.max(width, height) * 0.55
-    );
-    pinkGlow.addColorStop(0, "rgba(255,94,138,0.07)");
-    pinkGlow.addColorStop(1, "rgba(255,94,138,0)");
-    ctx.fillStyle = pinkGlow;
+      const pinkGlow = ctx.createRadialGradient(
+        width * 0.88,
+        height * 0.82,
+        0,
+        width * 0.88,
+        height * 0.82,
+        Math.max(width, height) * 0.55
+      );
+      pinkGlow.addColorStop(0, "rgba(255,94,138,0.07)");
+      pinkGlow.addColorStop(1, "rgba(255,94,138,0)");
+
+      backdrop = { key, base, glow, pinkGlow };
+      state.backdrop = backdrop;
+    }
+    ctx.fillStyle = backdrop.base;
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = backdrop.glow;
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = backdrop.pinkGlow;
     ctx.fillRect(0, 0, width, height);
   }
 
@@ -2325,6 +2424,9 @@ function basePath() {
     dom.createBtn.addEventListener("click", openCreatePanel);
     dom.createConfirm.addEventListener("click", createRoom);
     dom.createCancel.addEventListener("click", closeCreatePanel);
+    if (dom.lobbyMode) {
+      dom.lobbyMode.addEventListener("change", updateRoomMode);
+    }
     dom.joinBtn.addEventListener("click", joinRoom);
     dom.nameInput.addEventListener("input", () => {
       showHomeError("");

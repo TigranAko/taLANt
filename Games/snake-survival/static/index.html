@@ -54,6 +54,13 @@
 
             <div class="settings-title">Параметры поля</div>
             <div class="settings-grid">
+              <label class="setting-item">Режим игры
+                <select id="game-mode" class="text-input">
+                  <option value="survival" selected>Выживание · сжимающаяся зона</option>
+                  <option value="classic">Классика · статичная арена</option>
+                  <option value="blitz">Блиц · быстрый темп</option>
+                </select>
+              </label>
               <label class="setting-item">Размер поля
                 <select id="field-size" class="text-input">
                   <option value="small">Малое · 36×24</option>
@@ -141,7 +148,15 @@
           </div>
           <button id="copy-link" class="btn small">Скопировать ссылку</button>
         </div>
-        <div class="lobby-sub">Матч до <b id="lobby-target">3</b> побед · 2–4 игрока</div>
+        <div class="lobby-sub">Матч до <b id="lobby-target">3</b> побед · Режим: <b id="lobby-mode-label">Выживание</b> · 2–4 игрока</div>
+        <div class="lobby-mode-row">
+          <label class="field-label" for="lobby-mode">Режим игры</label>
+          <select id="lobby-mode" class="text-input">
+            <option value="survival" selected>Выживание · сжимающаяся зона</option>
+            <option value="classic">Классика · статичная арена</option>
+            <option value="blitz">Блиц · быстрый темп</option>
+          </select>
+        </div>
 
         <div id="lobby-players" class="players-grid"></div>
         <p id="lobby-hint" class="lobby-hint"></p>

@@ -95,6 +95,7 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         name: str = "Хозяин",
         room_name: str | None = None,
         token: str = "a" * 16,
+        settings: dict[str, Any] | None = None,
     ) -> tuple[Client, dict]:
         client = await self.connect()
         payload: dict[str, Any] = {
@@ -104,6 +105,8 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         }
         if room_name is not None:
             payload["roomName"] = room_name
+        if settings is not None:
+            payload["settings"] = settings
         await client.send(payload)
         joined = await client.wait_for("joined")
         await client.wait_for("lobby")
@@ -674,6 +677,130 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(lobby["settings"]["field"], "large")
         self.assertEqual(lobby["settings"]["startLength"], 6)
         self.assertEqual(lobby["targetWins"], 2)
+        # Старый клиент без поля mode получает режим по умолчанию.
+        self.assertEqual(lobby["settings"]["mode"], "survival")
+        self.assertEqual(lobby["mode"], "survival")
+
+    async def test_room_default_mode_and_invalid_mode_fallback(self) -> None:
+        host, joined = await self.create_room("Ара")
+        lobby = await host.wait_for(
+            "lobby",
+            predicate=lambda message: message.get("settings", {}).get("mode")
+            == "survival",
+        )
+        self.assertEqual(lobby["settings"]["mode"], "survival")
+
+        observer = await self.connect()
+        await observer.wait_for("rooms")
+        listing = await observer.wait_for(
+            "rooms",
+            predicate=lambda message: any(
+                room["code"] == joined["room"] for room in message["rooms"]
+            ),
+        )
+        room = next(
+            item for item in listing["rooms"] if item["code"] == joined["room"]
+        )
+        self.assertEqual(room["mode"], "survival")
+
+        other, other_joined = await self.create_room(
+            "Гость", token="m" * 16, settings={"mode": "battle-royale"}
+        )
+        other_lobby = await other.wait_for(
+            "lobby", predicate=lambda message: message["room"] == other_joined["room"]
+        )
+        self.assertEqual(other_lobby["settings"]["mode"], "survival")
+
+    async def test_classic_mode_room_and_static_zone_snapshot(self) -> None:
+        host, joined = await self.create_room(
+            "Классик", settings={"mode": "classic", "speed": "normal"}
+        )
+        lobby = await host.wait_for(
+            "lobby",
+            predicate=lambda message: message.get("settings", {}).get("mode")
+            == "classic",
+        )
+        self.assertEqual(lobby["settings"]["mode"], "classic")
+        self.assertEqual(lobby["mode"], "classic")
+
+        guest, _ = await self.join_room(joined["room"], "Гость", "b" * 16)
+        await self.start_round(host, guest)
+        round_start = await host.wait_for(
+            "round_start",
+            predicate=lambda message: message.get("settings", {}).get("mode")
+            == "classic",
+        )
+        self.assertEqual(round_start["mode"], "classic")
+        snapshot = await host.wait_for(
+            "snapshot",
+            predicate=lambda message: message.get("mode") == "classic",
+        )
+        self.assertEqual(snapshot["settings"]["mode"], "classic")
+        self.assertIsNone(snapshot["zone"]["nextShrinkIn"])
+        self.assertFalse(snapshot["zone"]["warning"])
+
+    async def test_update_settings_mode_sync_and_lock_during_round(self) -> None:
+        host, joined = await self.create_room(
+            "Настройщик",
+            settings={
+                "field": "small",
+                "shrink": "calm",
+                "speed": "slow",
+                "startLength": 6,
+                "targetWins": 5,
+                "mode": "survival",
+            },
+        )
+        observer = await self.connect()
+        await observer.wait_for("rooms")
+
+        await host.send(
+            {"type": "update_settings", "settings": {"mode": "blitz"}}
+        )
+        lobby = await host.wait_for(
+            "lobby",
+            predicate=lambda message: message.get("settings", {}).get("mode")
+            == "blitz",
+        )
+        self.assertEqual(lobby["mode"], "blitz")
+        self.assertEqual(lobby["settings"]["field"], "small")
+        self.assertEqual(lobby["settings"]["shrink"], "calm")
+        self.assertEqual(lobby["settings"]["speed"], "slow")
+        self.assertEqual(lobby["settings"]["startLength"], 6)
+        self.assertEqual(lobby["targetWins"], 5)
+
+        listing = await observer.wait_for(
+            "rooms",
+            predicate=lambda message: any(
+                room["code"] == joined["room"] and room.get("mode") == "blitz"
+                for room in message["rooms"]
+            ),
+        )
+        room = next(
+            item for item in listing["rooms"] if item["code"] == joined["room"]
+        )
+        self.assertEqual(room["mode"], "blitz")
+
+        guest, _ = await self.join_room(joined["room"], "Гость", "b" * 16)
+        await self.start_round(host, guest)
+        round_start = await host.wait_for(
+            "round_start",
+            predicate=lambda message: message.get("mode") == "blitz",
+        )
+        self.assertEqual(round_start["settings"]["mode"], "blitz")
+        snapshot = await host.wait_for(
+            "snapshot", predicate=lambda message: message.get("mode") == "blitz"
+        )
+        self.assertEqual(snapshot["mode"], "blitz")
+
+        await host.send(
+            {"type": "update_settings", "settings": {"mode": "classic"}}
+        )
+        error = await host.wait_for(
+            "error",
+            predicate=lambda message: "только в лобби" in message["message"],
+        )
+        self.assertIn("только в лобби", error["message"])
 
 
 if __name__ == "__main__":

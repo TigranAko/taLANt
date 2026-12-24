@@ -166,6 +166,12 @@ def encode_frame(opcode: int, payload: bytes) -> bytes:
     return bytes(header) + payload
 
 
+def encode_json(payload: dict[str, Any]) -> bytes:
+    return json.dumps(
+        payload, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+
+
 class WebSocketConnection:
     """Одно WebSocket-соединение с очередью отправки."""
 
@@ -205,17 +211,17 @@ class WebSocketConnection:
             except (ConnectionError, OSError):
                 pass
 
-    def send_json(self, payload: dict[str, Any]) -> None:
+    def send_encoded(self, data: bytes) -> None:
         if self.closed:
             return
-        data = json.dumps(
-            payload, ensure_ascii=False, separators=(",", ":")
-        ).encode("utf-8")
         try:
             self.queue.put_nowait(encode_frame(0x1, data))
         except asyncio.QueueFull:
             log("Клиент не успевает читать данные, отключаю")
             self.close_now()
+
+    def send_json(self, payload: dict[str, Any]) -> None:
+        self.send_encoded(encode_json(payload))
 
     def send_pong(self, payload: bytes) -> None:
         if self.closed:
@@ -534,6 +540,40 @@ class Room:
             log(f"Комната {self.code}: удалён бот {name}")
         return None
 
+    def update_settings(self, raw: Any) -> str | None:
+        """Обновить настройки комнаты в лобби или между раундами."""
+        if self.state not in ("lobby", "results"):
+            return "Настройки можно менять только в лобби или между раундами."
+        if not isinstance(raw, dict):
+            return "Некорректные настройки."
+        merged = dict(self.settings)
+        for key in (
+            "field",
+            "shrink",
+            "speed",
+            "startLength",
+            "targetWins",
+            "mode",
+        ):
+            if key in raw:
+                merged[key] = raw[key]
+        new_settings = normalize_settings(merged)
+        if new_settings == self.settings:
+            return None
+        self.settings = new_settings
+        self.target_wins = int(new_settings["targetWins"])
+        if self.target_wins == 3 and TARGET_WINS != 3:
+            # Совместимость с тестами/административными переопределениями.
+            self.target_wins = TARGET_WINS
+        self.last_activity = time.monotonic()
+        log(
+            f"Комната {self.code}: настройки обновлены "
+            f"(режим={self.settings['mode']})"
+        )
+        self.broadcast_lobby()
+        self.hub.broadcast_room_list()
+        return None
+
     # -------------------------- сообщения --------------------------
     def _player_payload(self, player: Player) -> dict[str, Any]:
         return {
@@ -569,6 +609,7 @@ class Room:
             ),
             "roundNumber": self.round_number,
             "targetWins": self.target_wins,
+            "mode": self.settings["mode"],
             "settings": dict(self.settings),
             "matchOver": self.match_over,
             "matchWinner": (
@@ -586,6 +627,7 @@ class Room:
             "targetWins": self.target_wins,
             "width": self.round.width if self.round else 48,
             "height": self.round.height if self.round else 32,
+            "mode": self.settings["mode"],
             "settings": dict(self.settings),
             "players": [
                 {
@@ -600,9 +642,10 @@ class Room:
         }
 
     def broadcast(self, payload: dict[str, Any]) -> None:
+        data = encode_json(payload)
         for player in self.player_list():
             if player.conn is not None:
-                player.conn.send_json(payload)
+                player.conn.send_encoded(data)
 
     def broadcast_lobby(self) -> None:
         for player in self.player_list():
@@ -737,6 +780,7 @@ class Room:
                 else None
             ),
             "targetWins": self.target_wins,
+            "mode": self.settings["mode"],
             "duration": round(self.round.elapsed, 2),
         }
         self.state = "results"
@@ -790,7 +834,7 @@ class Room:
             if self.round.finished:
                 self.finish_round()
                 return
-            prepare_bot_moves(self.round, list(self.brains.values()))
+            prepare_bot_moves(self.round, self.brains.values())
             self.round.step()
             self.send_snapshot()
             if self.round.finished:
@@ -1013,6 +1057,7 @@ class Hub:
                 "players": len(room.players),
                 "maxPlayers": MAX_PLAYERS,
                 "round": room.round_number,
+                "mode": room.settings["mode"],
                 "joinable": (
                     room.state in ("lobby", "results")
                     and len(room.players) < MAX_PLAYERS
@@ -1035,10 +1080,11 @@ class Hub:
 
     def broadcast_room_list(self) -> None:
         payload = {"type": "rooms", "rooms": self.room_summaries()}
+        data = encode_json(payload)
         for conn in list(self.connections):
             if conn.closed or conn.room_code is not None:
                 continue
-            conn.send_json(payload)
+            conn.send_encoded(data)
 
     def delete_room(self, code: str) -> None:
         if code in self.rooms:
@@ -1137,6 +1183,19 @@ class Hub:
             left_room = conn.room_code
             self.leave_current_room(conn, intentional=True)
             conn.send_json({"type": "left", "room": left_room})
+            return
+        if kind == "update_settings":
+            room = self.rooms.get(conn.room_code or "")
+            if room is None or conn.token is None:
+                self._send_error(conn, "Вы не в комнате.")
+                return
+            player = room.players.get(conn.token)
+            if player is None or player.conn is not conn:
+                self._send_error(conn, "Игрок не найден.")
+                return
+            error = room.update_settings(message.get("settings"))
+            if error is not None:
+                self._send_error(conn, error)
             return
         if kind in ("add_bot", "remove_bot"):
             room = self.rooms.get(conn.room_code or "")

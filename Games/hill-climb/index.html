@@ -14,6 +14,7 @@
     --deep:#0b1220;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none!important}
   html,body{margin:0;height:100%;overflow:hidden;background:#08101c;color:#f3f7ff;
     font-family:"Trebuchet MS","Segoe UI",system-ui,-apple-system,sans-serif;
     user-select:none;-webkit-user-select:none;overscroll-behavior:none}
@@ -141,6 +142,20 @@
   .btn.ghost{margin-top:9px;background:rgba(255,255,255,.06);color:#d7e3f5;
     border:1px solid rgba(255,255,255,.12);font-size:14px;padding:11px 16px}
   .btn.ghost:hover{background:rgba(255,255,255,.1)}
+  #continueBtn{margin-top:9px;border-color:rgba(255,196,67,.42);color:#ffe2a6;font-size:14px;padding:12px 16px}
+  .portal-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;
+    min-height:44px;padding:10px 16px;border-radius:14px;
+    background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);
+    color:#dbe7f7;font-family:inherit;font-size:13px;font-weight:800;letter-spacing:.4px;
+    text-decoration:none;cursor:pointer;touch-action:manipulation;
+    transition:background .15s,border-color .15s,transform .1s}
+  .portal-link:hover{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.3)}
+  .portal-link:active{transform:scale(.98)}
+  .portal-link.full{display:flex;width:100%;margin-top:9px}
+  .menu-card .portal-link{flex:none;margin-top:10px;align-self:center;padding:9px 18px}
+  @media (max-width:560px){
+    .portal-link{min-height:46px;padding:11px 14px;font-size:13px}
+  }
 
   /* ---------------- главное меню ---------------- */
   .menu-card{width:min(470px,100%);padding:22px 22px 18px;display:flex;flex-direction:column;
@@ -390,8 +405,10 @@
 
     <div class="menu-hint"><b>→</b> газ · <b>←</b> тормоз / задний ход · в полёте — наклон · <b>P</b> пауза · <b>R</b> заново</div>
     <button type="button" class="btn primary" id="playBtn">Поехали!</button>
+    <button type="button" class="btn ghost" id="continueBtn" hidden>Продолжить заезд</button>
     <div class="bestline">Рекорд карты: <b id="menuBest">0</b> м</div>
     <button type="button" class="link-btn reset-link" id="resetProgress">Сбросить прогресс</button>
+    <a class="portal-link" id="exitMenu" href="/" aria-label="Выйти на главную страницу игр">← На портал</a>
   </div>
 </div>
 
@@ -407,6 +424,7 @@
     <div class="bestline sub">На этой машине: <b id="overComboBest">0</b> м</div>
     <button type="button" class="btn primary" id="againBtn">Ещё раз</button>
     <button type="button" class="btn ghost" id="menuBtn">В главное меню</button>
+    <a class="portal-link full" id="exitOver" href="/" aria-label="Выйти на главную страницу игр">← Выйти на портал</a>
   </div>
 </div>
 
@@ -417,6 +435,7 @@
     <button type="button" class="btn primary" id="resumeBtn">Продолжить</button>
     <button type="button" class="btn ghost" id="restartBtn">Заново</button>
     <button type="button" class="btn ghost" id="quitBtn">В главное меню</button>
+    <a class="portal-link full" id="exitPause" href="/" aria-label="Выйти на главную страницу игр">← Выйти на портал</a>
   </div>
 </div>
 
@@ -464,9 +483,13 @@
   const ENGINE_OMEGA  = 95;      // рад/с — базовая отсечка
   const BRAKE_TORQUE  = 42000;
   const MU            = 1.18;    // базовый коэффициент сцепления
-  const AIR_TORQUE    = 5.2;     // управление наклоном в полёте
+  const AIR_TORQUE    = 8.0;     // управление наклоном в полёте (рад/с²)
   const PX_PER_M  = 40;
   const MAX_LEVEL = 5;
+  const RUN_KEY = 'hcr_run';
+  const CAN_GAP_MIN = 4200;
+  const CAN_GAP_EXTRA = 1100;
+  const CAN_FIRST_X = 4200;
 
   const START_X = 240;
   const FLAT_END = 720;
@@ -579,13 +602,16 @@
   ];
 
   /* ======================= сохранение и настройка ======================= */
+  function safeGet(key){ try{ return localStorage.getItem(key); }catch(_){ return null; } }
+  function safeSet(key, val){ try{ localStorage.setItem(key, val); }catch(_){} }
+  function safeRemove(key){ try{ localStorage.removeItem(key); }catch(_){} }
   function readJSON(key, fallback){
     try{ const v = JSON.parse(localStorage.getItem(key) || 'null'); return v || fallback; }
     catch(_){ return fallback; }
   }
   const SAVE = {
-    map: localStorage.getItem('hcr_map') || 'caucasus',
-    car: localStorage.getItem('hcr_car') || 'pickup',
+    map: safeGet('hcr_map') || 'caucasus',
+    car: safeGet('hcr_car') || 'pickup',
     upgrades: readJSON('hcr_upgrades', {})
   };
   if (typeof SAVE.upgrades !== 'object' || !SAVE.upgrades || Array.isArray(SAVE.upgrades)) SAVE.upgrades = {};
@@ -608,14 +634,14 @@
   function mapBest(id){ return Math.floor(+(bestByMap[id] || 0)) || 0; }
   function comboBest(mapId, carId){ return Math.floor(+(bestByCombo[mapId + ':' + carId] || 0)) || 0; }
   function saveBests(){
-    try{
-      localStorage.setItem(BEST_MAP_KEY, JSON.stringify(bestByMap));
-      localStorage.setItem(BEST_COMBO_KEY, JSON.stringify(bestByCombo));
-    }catch(_){}
+    safeSet(BEST_MAP_KEY, JSON.stringify(bestByMap));
+    safeSet(BEST_COMBO_KEY, JSON.stringify(bestByCombo));
+    const all = Object.keys(bestByMap).reduce((m, k) => Math.max(m, bestByMap[k] || 0), 0);
+    if (all > 0) safeSet('hcr_best', String(all)); else safeRemove('hcr_best');
   }
   // миграция старого общего рекорда в рекорд выбранной карты
   (function migrateBest(){
-    const legacy = Math.floor(+(localStorage.getItem('hcr_best') || 0));
+    const legacy = Math.floor(+(safeGet('hcr_best') || 0));
     const target = MAPS.some(m => m.id === SAVE.map) ? SAVE.map : MAPS[0].id;
     if (isFinite(legacy) && legacy > 0 && !bestByMap[target]){
       bestByMap[target] = legacy;
@@ -640,11 +666,13 @@
   }
   function saveUpgrades(carId, u){ SAVE.upgrades[carId] = u; }
   function saveProgress(){
-    try{
-      localStorage.setItem('hcr_map', SAVE.map);
-      localStorage.setItem('hcr_car', SAVE.car);
-      localStorage.setItem('hcr_upgrades', JSON.stringify(SAVE.upgrades));
-    }catch(_){}
+    safeSet('hcr_map', SAVE.map);
+    safeSet('hcr_car', SAVE.car);
+    safeSet('hcr_upgrades', JSON.stringify(SAVE.upgrades));
+  }
+  function persistCoins(){
+    totalCoins = Math.max(0, Math.floor(+totalCoins || 0));
+    safeSet('hcr_coins', String(totalCoins));
   }
 
   let tune = null;
@@ -672,9 +700,25 @@
     for (const h of activeMap.hills) y += h[0]*Math.sin(x * h[1] + h[2]);
     return y;
   }
+  /* прогрессивная сложность: расход топлива и амплитуда рельефа растут с дистанцией */
+  const DIFFICULTY_STEP_M = 100;
+  function difficultyInfoAt(x){
+    const m = Math.max(0, (x - START_X)/PX_PER_M);
+    const level = 1 + Math.floor(m / DIFFICULTY_STEP_M);
+    const fuelDrainMul = 1 + 0.65 * smoothstep(0, 1600, m);
+    const terrainMul = 1 + 0.45 * smoothstep(80, 2200, m);
+    return {
+      level,
+      distance: m,
+      fuelDrainMul,
+      terrainMul,
+      fuelDrain: (input && input.gas ? 3.5 : 0.8) * fuelDrainMul
+    };
+  }
   function terrainY(x){
     const t = smoothstep(FLAT_END, FLAT_END+1000, x);
-    const grow = 1 + activeMap.grow*smoothstep(9000, 26000, x);
+    const grow = (1 + activeMap.grow*smoothstep(9000, 26000, x)) *
+                 (1 + 0.45*smoothstep(80, 2200, (x - START_X)/PX_PER_M));
     return rawHill(x)*t*grow;
   }
   function terrainSlope(x){
@@ -697,6 +741,11 @@
   let stuckTimer = 0;
   let time = 0;
   let shake = 0;
+  let checkpointTimer = 0;
+  let checkpointDirty = false;
+  let bestsDirty = false;
+  let lastCheckpoint = null;
+  let pendingCheckpoint = null;
 
   const camera = { x: START_X, y: 0, zoom: 1 };
 
@@ -719,9 +768,19 @@
   const floaters = [];
   let spawnCursor = 900;
   let lastCanX = 900;
+  let nextCanX = CAN_FIRST_X;
   let spawnIndex = 0;
+  let runSeed = 1;
+  let rngState = 1;
 
-  function resetWorld(){
+  /* детерминированный ГПСЧ для генерации трассы (сохраняется в чекпоинте) */
+  function srand(){
+    rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
+    return rngState / 4294967296;
+  }
+  function srange(a, b){ return a + srand()*(b-a); }
+
+  function resetWorld(cp){
     fuel = 100;
     coinsRun = 0;
     runBanked = false;
@@ -730,6 +789,8 @@
     stuckTimer = 0;
     brakeHold = 0;
     shake = 0;
+    checkpointTimer = 0;
+    checkpointDirty = false;
     driver.body.lean = driver.body.leanV = driver.body.bob = driver.body.bobV = 0;
     driver.head.lean = driver.head.leanV = driver.head.bob = driver.head.bobV = 0;
     driver.head.tilt = driver.head.tiltV = 0;
@@ -742,10 +803,31 @@
     floaters.length = 0;
     spawnCursor = 900;
     lastCanX = 900;
+    nextCanX = CAN_FIRST_X;
     spawnIndex = 0;
+    runSeed = ((Date.now() & 0x7fffffff) ^ ((Math.random()*0x7fffffff)|0)) >>> 0;
+    if (!runSeed) runSeed = 1;
+    rngState = runSeed;
 
-    car.x = START_X;
-    car.y = terrainY(START_X) - 70;
+    let startX = START_X;
+    if (cp && typeof cp === 'object'){
+      const sd = cp.seed >>> 0;
+      if (sd) { runSeed = sd; rngState = (cp.rng >>> 0) || sd; }
+      fuel = clamp(+cp.fuel || 0, 0, 100);
+      coinsRun = Math.max(0, Math.floor(+cp.coinsRun || 0));
+      distance = Math.max(0, +cp.distance || 0);
+      spawnIndex = Math.max(0, Math.floor(+cp.spawnIndex || 0));
+      startX = START_X + distance*PX_PER_M;
+      spawnCursor = startX + 420;
+      lastCanX = +cp.lastCanX;
+      nextCanX = +cp.nextCanX;
+      if (!isFinite(lastCanX)) lastCanX = startX;
+      if (!isFinite(nextCanX) || nextCanX < startX + 700 || nextCanX > startX + 6500)
+        nextCanX = startX + 2800;
+    }
+
+    car.x = startX;
+    car.y = terrainY(startX) - 70;
     car.vx = 0; car.vy = 0; car.a = 0; car.av = 0;
     for (const w of wheels){
       const c = Math.cos(car.a), s = Math.sin(car.a);
@@ -755,7 +837,7 @@
     }
     camera.x = car.x + 90;
     camera.y = car.y - 10;
-    ensureSpawns(true);
+    ensureSpawns(!cp);
   }
 
   /* ======================= генерация монет и канистр ======================= */

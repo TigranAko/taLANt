@@ -43,6 +43,10 @@
     dealing: false,
   };
 
+  const SAVE_KEY = 'solitaire_save_v1';
+  const SAVE_VERSION = 1;
+  const MAX_UNDO = 300;
+
   const cardEls = new Map(); // id карты -> DOM-элемент
   let L = null;              // текущая раскладка (пиксели)
   let drag = null;           // активное перетаскивание
@@ -279,7 +283,7 @@
       foundations: state.foundations,
       moves: state.moves,
     }));
-    if (state.undo.length > 300) state.undo.shift();
+    if (state.undo.length > MAX_UNDO) state.undo.shift();
   }
 
   function applyMove(src, dst) {
@@ -306,6 +310,7 @@
     render();
     updateHud();
     checkWin();
+    saveState();
     return true;
   }
 
@@ -345,6 +350,7 @@
       state.moves++;
       render();
       updateHud();
+      saveState();
       return;
     }
     pushUndo();
@@ -357,11 +363,13 @@
     state.moves++;
     render();
     updateHud();
+    saveState();
   }
 
   function toggleDraw() {
     state.drawCount = state.drawCount === 1 ? 3 : 1;
     dealBtn.textContent = 'Раздача: по ' + state.drawCount;
+    saveState();
     if (state.dealing) return;
     render();
   }
@@ -389,6 +397,7 @@
     hideHighlight();
     render();
     updateHud();
+    saveState();
   }
 
   // ------------------------------------------------------------ таймер/UI
@@ -415,6 +424,7 @@
     state.finished = true;
     state.finishedAt = Date.now();
     updateHud();
+    saveState();
     const gameId = state.gameId;
     clearTimeout(winTimer);
     winTimer = setTimeout(() => {
@@ -497,7 +507,154 @@
     hideHighlight();
 
     updateHud();
+    saveState();
     dealAnimation();
+  }
+
+  // ------------------------------------------------------- сохранение
+  function serializeCard(card) {
+    return { id: card.id, suit: card.suit, rank: card.rank, up: !!card.up };
+  }
+
+  function serializePile(pile) {
+    return pile.map(serializeCard);
+  }
+
+  function saveState() {
+    try {
+      const data = {
+        v: SAVE_VERSION,
+        state: {
+          stock: serializePile(state.stock),
+          waste: serializePile(state.waste),
+          tableau: state.tableau.map(serializePile),
+          foundations: Object.fromEntries(SUITS.map(suit => [suit, serializePile(state.foundations[suit])])),
+          moves: state.moves,
+          drawCount: state.drawCount,
+          undo: state.undo.slice(),
+          finished: !!state.finished,
+          finishedAt: state.finishedAt || 0,
+          startTime: state.startTime,
+          gameId: state.gameId || 0,
+        },
+      };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    } catch (_) { /* localStorage может быть недоступен */ }
+  }
+
+  function parseCard(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const { id, suit, rank, up } = raw;
+    if (typeof suit !== 'string' || SUITS.indexOf(suit) === -1) return null;
+    if (!Number.isInteger(rank) || rank < 1 || rank > 13) return null;
+    if (id !== suit + rank) return null;
+    if (typeof up !== 'boolean') return null;
+    return { id, suit, rank, up };
+  }
+
+  function parsePile(raw) {
+    if (!Array.isArray(raw)) return null;
+    const pile = [];
+    for (const item of raw) {
+      const card = parseCard(item);
+      if (!card) return null;
+      pile.push(card);
+    }
+    return pile;
+  }
+
+  function parseBoard(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const stock = parsePile(raw.stock);
+    const waste = parsePile(raw.waste);
+    if (!stock || !waste) return null;
+    if (!Array.isArray(raw.tableau) || raw.tableau.length !== 7) return null;
+    const tableau = [];
+    for (const p of raw.tableau) {
+      const pile = parsePile(p);
+      if (!pile) return null;
+      tableau.push(pile);
+    }
+    if (!raw.foundations || typeof raw.foundations !== 'object') return null;
+    const foundations = {};
+    for (const suit of SUITS) {
+      const pile = parsePile(raw.foundations[suit]);
+      if (!pile) return null;
+      if (pile.some(card => card.suit !== suit)) return null;
+      foundations[suit] = pile;
+    }
+    const seen = new Set();
+    const all = stock.concat(waste, ...tableau, ...SUITS.map(suit => foundations[suit]));
+    if (all.length !== 52) return null;
+    for (const card of all) {
+      if (seen.has(card.id)) return null;
+      seen.add(card.id);
+    }
+    return { stock, waste, tableau, foundations };
+  }
+
+  function parseSnapshot(str) {
+    let raw;
+    try { raw = JSON.parse(str); } catch (_) { return null; }
+    if (!raw || typeof raw !== 'object') return null;
+    const board = parseBoard(raw);
+    if (!board) return null;
+    if (!Number.isInteger(raw.moves) || raw.moves < 0) return null;
+    return JSON.stringify({
+      stock: board.stock,
+      waste: board.waste,
+      tableau: board.tableau,
+      foundations: board.foundations,
+      moves: raw.moves,
+    });
+  }
+
+  function loadState() {
+    let raw;
+    try {
+      const text = localStorage.getItem(SAVE_KEY);
+      if (!text) return false;
+      raw = JSON.parse(text);
+    } catch (_) { return false; }
+    if (!raw || typeof raw !== 'object' || raw.v !== SAVE_VERSION) return false;
+    const s = raw.state;
+    if (!s || typeof s !== 'object') return false;
+    const board = parseBoard(s);
+    if (!board) return false;
+    if (!Number.isInteger(s.moves) || s.moves < 0) return false;
+    if (s.drawCount !== 1 && s.drawCount !== 3) return false;
+    if (!Number.isFinite(s.startTime) || s.startTime <= 0) return false;
+    if (!Number.isFinite(s.finishedAt) || s.finishedAt < 0) return false;
+    if (typeof s.finished !== 'boolean') return false;
+    const gameId = Number.isInteger(s.gameId) && s.gameId >= 0 ? s.gameId : 0;
+    const finished = s.finished;
+    if (finished) {
+      if (!(s.finishedAt >= s.startTime)) return false;
+      if (!SUITS.every(suit => board.foundations[suit].length === 13)) return false;
+    }
+    const undo = [];
+    if (Array.isArray(s.undo)) {
+      for (const item of s.undo) {
+        if (typeof item !== 'string') continue;
+        const snap = parseSnapshot(item);
+        if (snap) undo.push(snap);
+      }
+      if (undo.length > MAX_UNDO) undo.splice(0, undo.length - MAX_UNDO);
+    }
+
+    state.stock = board.stock;
+    state.waste = board.waste;
+    state.tableau = board.tableau;
+    state.foundations = board.foundations;
+    state.moves = s.moves;
+    state.drawCount = s.drawCount;
+    state.undo = undo;
+    state.finished = finished;
+    state.finishedAt = finished ? s.finishedAt : 0;
+    state.startTime = s.startTime;
+    state.gameId = gameId;
+    state.dealing = false;
+    return true;
   }
 
   // Анимация раздачи: все карты лежат на колоде и по очереди ложатся в столбцы
@@ -817,7 +974,13 @@
     window.addEventListener('resize', scheduleResize);
     window.addEventListener('orientationchange', scheduleResize);
 
-    newGame();
+    if (loadState()) {
+      instantRender();
+      updateHud();
+      if (state.finished) showWin();
+    } else {
+      newGame();
+    }
     setInterval(updateHud, 250);
   }
 

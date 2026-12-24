@@ -130,6 +130,34 @@ class BotBehaviourTests(unittest.TestCase):
         self.assertGreater(len(seen), 8)
         self.assertNotEqual(first.head, start)
 
+    def test_bots_work_in_all_game_modes(self) -> None:
+        for mode in ("survival", "classic", "blitz"):
+            with self.subTest(mode=mode):
+                specs = [
+                    PlayerSpec(
+                        id="bot1",
+                        name="Бот 1",
+                        color=COLORS[0],
+                        is_bot=True,
+                    ),
+                    PlayerSpec(
+                        id="bot2",
+                        name="Бот 2",
+                        color=COLORS[1],
+                        is_bot=True,
+                    ),
+                ]
+                round_ = Round(specs, seed=17, settings={"mode": mode})
+                brains = [
+                    BotBrain("bot1", ("collect",), "medium", rng=random.Random(5)),
+                    BotBrain("bot2", ("roam",), "easy", rng=random.Random(6)),
+                ]
+                run_bots(round_, brains, 80)
+                snapshot = round_.snapshot()
+                self.assertEqual(snapshot["mode"], mode)
+                self.assertEqual(snapshot["settings"]["mode"], mode)
+                self.assertEqual(len(snapshot["snakes"]), 2)
+
     def test_all_types_and_difficulties_work_and_combine(self) -> None:
         combinations = [
             ("roam",),

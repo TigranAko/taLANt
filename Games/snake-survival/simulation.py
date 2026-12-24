@@ -28,6 +28,19 @@ ZONE_MIN_H = 12
 
 TARGET_WINS = 3
 
+MODES = ("survival", "classic", "blitz")
+DEFAULT_MODE = "survival"
+
+# «Блиц»: быстрый аркадный режим. Змейки ходят каждый тик, зона сжимается
+# раньше и чаще, еды больше, а по истечении лимита раунд завершается и
+# побеждают выжившие с наибольшим числом съеденной еды.
+BLITZ_MOVE_EVERY = 1
+BLITZ_SHRINK_START = 15.0
+BLITZ_SHRINK_INTERVAL = 4.0
+BLITZ_SHRINK_WARNING = 2.0
+BLITZ_MAX_SECONDS = 90.0
+BLITZ_FOOD_BONUS = 2
+
 FIELD_PRESETS: dict[str, tuple[int, int]] = {
     "small": (36, 24),
     "classic": (48, 32),
@@ -47,6 +60,7 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "speed": "normal",
     "startLength": 4,
     "targetWins": 3,
+    "mode": DEFAULT_MODE,
 }
 
 
@@ -76,12 +90,16 @@ def normalize_settings(raw: object) -> dict[str, object]:
         target_wins = 3
     if target_wins not in TARGET_WINS_CHOICES:
         target_wins = 3
+    mode = data.get("mode", DEFAULT_MODE)
+    if mode not in MODES:
+        mode = DEFAULT_MODE
     return {
         "field": field,
         "shrink": shrink,
         "speed": speed,
         "startLength": start_length,
         "targetWins": target_wins,
+        "mode": mode,
     }
 
 
@@ -184,19 +202,32 @@ class Round:
             raise ValueError("В раунде должно быть от 2 до 4 игроков")
 
         self.settings = normalize_settings(settings)
+        self.mode = str(self.settings["mode"])
         self.width, self.height = FIELD_PRESETS[str(self.settings["field"])]
         self.move_every = SPEED_PRESETS[str(self.settings["speed"])]
         self.start_length = int(self.settings["startLength"])
         self.shrink_start, self.shrink_interval = SHRINK_PRESETS[
             str(self.settings["shrink"])
         ]
+        self.shrink_warning = SHRINK_WARNING
+        self.time_limit: float | None = None
+        if self.mode == "classic":
+            self.next_shrink_at: float | None = None
+        elif self.mode == "blitz":
+            self.move_every = BLITZ_MOVE_EVERY
+            self.shrink_start = BLITZ_SHRINK_START
+            self.shrink_interval = BLITZ_SHRINK_INTERVAL
+            self.shrink_warning = BLITZ_SHRINK_WARNING
+            self.time_limit = BLITZ_MAX_SECONDS
+            self.next_shrink_at = self.shrink_start
+        else:
+            self.next_shrink_at = self.shrink_start
         self.zone_min_w = max(12, round(self.width * ZONE_MIN_W / GRID_W))
         self.zone_min_h = max(8, round(self.height * ZONE_MIN_H / GRID_H))
         self.rng = rng or random.Random(seed)
         self.tick = 0
         self.elapsed = 0.0
         self.zone = Zone(1, 1, self.width - 2, self.height - 2)
-        self.next_shrink_at: float | None = self.shrink_start
         self.finished = False
         self.winner_ids: list[str] = []
         self.foods: set[tuple[int, int]] = set()
@@ -282,7 +313,7 @@ class Round:
         return (
             not self.finished
             and self.next_shrink_at is not None
-            and 0 < self.next_shrink_at - self.elapsed <= SHRINK_WARNING
+            and 0 < self.next_shrink_at - self.elapsed <= self.shrink_warning
         )
 
     def _can_shrink(self) -> bool:
@@ -366,15 +397,19 @@ class Round:
         # Голова в чужое или своё тело. Проверяем все новые тела одновременно,
         # поэтому обмен клетками двумя встречными змейками тоже считается
         # столкновением.
+        new_body_sets = {
+            snake.id: set(new_bodies[snake.id][1:])
+            for snake in alive
+        }
         for snake in alive:
             head = new_heads[snake.id]
-            if head in new_bodies[snake.id][1:]:
+            if head in new_body_sets[snake.id]:
                 deaths.setdefault(snake.id, "body")
-            for other in alive:
-                if other.id == snake.id:
-                    continue
-                if head in new_bodies[other.id]:
+                continue
+            for other_id, body in new_body_sets.items():
+                if other_id != snake.id and head in body:
                     deaths.setdefault(snake.id, "body")
+                    break
 
         # Встречные змейки могут поменяться клетками за один тик. Для игроков
         # это выглядит как столкновение «лоб в лоб», а не как безобидный обмен.
@@ -438,11 +473,21 @@ class Round:
         if len(alive) <= 1:
             self.finished = True
             self.winner_ids = [alive[0].id] if alive else []
+            return
+        if self.time_limit is not None and self.elapsed + 1e-9 >= self.time_limit:
+            # В блице по лимиту времени побеждают выжившие с лучшим счётом.
+            self.finished = True
+            best_food = max(snake.food for snake in alive)
+            self.winner_ids = [
+                snake.id for snake in alive if snake.food == best_food
+            ]
+            self.events.append({"type": "timeout"})
 
     def _free_cells(self) -> list[tuple[int, int]]:
         occupied: set[tuple[int, int]] = set(self.foods)
-        for snake in self.alive_snakes():
-            occupied.update(snake.cells)
+        for snake in self.snakes:
+            if snake.alive:
+                occupied.update(snake.cells)
         free: list[tuple[int, int]] = []
         for y in range(self.zone.y0, self.zone.y1 + 1):
             for x in range(self.zone.x0, self.zone.x1 + 1):
@@ -455,6 +500,10 @@ class Round:
             FOOD_TARGET_MIN,
             min(FOOD_TARGET_MAX, len(self.alive_snakes()) + 3),
         )
+        if self.mode == "blitz":
+            target += BLITZ_FOOD_BONUS
+        if len(self.foods) >= target:
+            return
         free = self._free_cells()
         while len(self.foods) < target and free:
             pos = self.rng.choice(free)
@@ -470,6 +519,7 @@ class Round:
             "elapsed": round(self.elapsed, 3),
             "width": self.width,
             "height": self.height,
+            "mode": self.mode,
             "settings": dict(self.settings),
             "zone": {
                 **self.zone.as_dict(),
