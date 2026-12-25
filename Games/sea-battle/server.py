@@ -28,6 +28,8 @@ WAIT_SECONDS = 15.0
 ONLINE_TTL = 25.0
 MAX_LOG = 40
 MAX_BODY = 64 * 1024
+MAX_ROOMS = 200
+ROOM_NAME_MAX = 32
 
 
 class GameError(Exception):
@@ -47,6 +49,19 @@ def normalize_name(raw: Any) -> str:
         raise GameError("Введите имя игрока")
     if len(name) > 20:
         raise GameError("Имя должно быть не длиннее 20 символов")
+    return name
+
+
+def normalize_room_name(raw: Any) -> str:
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise GameError("Некорректное название комнаты")
+    name = " ".join(raw.split())
+    if len(name) > ROOM_NAME_MAX:
+        raise GameError(
+            f"Название комнаты должно быть не длиннее {ROOM_NAME_MAX} символов"
+        )
     return name
 
 
@@ -171,10 +186,11 @@ class Game:
     сериализуется под замком и не содержит чужих непотопленных кораблей.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, room_name: str = "") -> None:
         self.cv = threading.Condition(threading.RLock())
         self.version = 0
         self.round = 0
+        self.room_name = room_name
         self.seats: list[Player | None] = [None, None]
         self.phase = "waiting"  # waiting | placement | battle | finished
         self.turn: int | None = None
@@ -305,6 +321,7 @@ class Game:
             "version": self.version,
             "round": self.round,
             "phase": self.phase,
+            "room_name": self.room_name,
             "you": {"seat": seat, "name": player.name, "ready": player.ready},
             "players": [
                 self._public_player(self.seats[0], now),
@@ -666,11 +683,12 @@ def json_response(status: int, payload: Any) -> tuple[int, str, bytes]:
 
 
 class SeaApp:
-    """Несколько столов «Морского боя» в одном процессе.
+    """Несколько комнат-столов «Морского боя» в одном процессе.
 
-    Игрок при входе автоматически занимает стол, где уже ждёт соперник, или
-    получает новый стол с четырёхзначным кодом. По ссылке с ?table=КОД можно
-    зайти к конкретному сопернику. Каждый стол — отдельный экземпляр Game.
+    Комнату можно создать явно (POST /api/create) и войти в неё по коду
+    (POST /api/join с полем code или table). Для старых клиентов сохранён
+    автоматический подбор свободного стола без кода. Каждый стол — отдельный
+    экземпляр Game с собственным названием комнаты и кодом.
     """
 
     def __init__(self, public_urls: list[str] | None = None) -> None:
@@ -678,6 +696,7 @@ class SeaApp:
         self.tables: dict[str, Game] = {}
         self.seats: dict[str, tuple[str, int]] = {}  # token -> (код стола, место)
         self.public_urls = list(public_urls or [])
+        self.verify_account_token = None
 
     # ---- служебные методы ----
 
@@ -689,6 +708,20 @@ class SeaApp:
             if code not in self.tables:
                 return code
         raise GameError("Не удалось создать стол, попробуйте ещё раз", 503)
+
+    def _new_game(self, room_name: str = "") -> tuple[str, Game]:
+        """Создаёт новую комнату под уже взятым self._lock."""
+        if len(self.tables) >= MAX_ROOMS:
+            raise GameError("Достигнут лимит комнат. Попробуйте позже.", 503)
+        code = self._new_code()
+        normalized = normalize_room_name(room_name)
+        game = Game(room_name=normalized or f"Комната {code}")
+        self.tables[code] = game
+        return code, game
+
+    @staticmethod
+    def _room_display_name(code: str, game: Game) -> str:
+        return game.room_name or f"Комната {code}"
 
     def _remember(self, code: str, game: Game, token: str) -> None:
         with game.cv:
@@ -748,26 +781,73 @@ class SeaApp:
 
     # ---- публичное API ----
 
+    def create(
+        self,
+        name: Any,
+        room_name: Any = None,
+    ) -> dict[str, Any]:
+        """Создаёт отдельную комнату с уникальным кодом и сажает хозяина."""
+        clean_name = normalize_name(name)
+        clean_room = normalize_room_name(room_name)
+        with self._lock:
+            now = time.monotonic()
+            self._cleanup_stale(now)
+            code, game = self._new_game(clean_room)
+            try:
+                result = game.join(clean_name)
+            except Exception:
+                self.tables.pop(code, None)
+                raise
+            self._remember(code, game, result["token"])
+            state = self._with_table(result["state"], code)
+            return {
+                "token": result["token"],
+                "table": code,
+                "code": code,
+                "room_name": game.room_name,
+                "state": state,
+            }
+
     def join(
         self,
         name: Any,
         token: str | None = None,
         table: Any = None,
+        code: Any = None,
     ) -> dict[str, Any]:
         with self._lock:
             now = time.monotonic()
             if token:
                 entry = self.seats.get(token)
                 if entry is not None:
-                    code, _seat = entry
-                    game = self.tables.get(code)
+                    code_found, _seat = entry
+                    game = self.tables.get(code_found)
                     if game is not None and game._find_by_token(token) is not None:
                         result = game.join(name, token)
-                        state = self._with_table(result["state"], code)
-                        return {"token": token, "table": code, "state": state}
+                        state = self._with_table(result["state"], code_found)
+                        return {
+                            "token": token,
+                            "table": code_found,
+                            "code": code_found,
+                            "room_name": self._room_display_name(
+                                code_found, game
+                            ),
+                            "state": state,
+                        }
                     self.seats.pop(token, None)
 
-            requested = normalize_table_code(table)
+            requested = normalize_table_code(code)
+            table_requested = normalize_table_code(table)
+            if (
+                requested is not None
+                and table_requested is not None
+                and requested != table_requested
+            ):
+                raise GameError("Коды комнаты не совпадают")
+            if requested is None:
+                requested = table_requested
+
+            self._cleanup_stale(now)
             if requested is not None:
                 game = self.tables.get(requested)
                 if game is None:
@@ -781,19 +861,27 @@ class SeaApp:
                         raise GameError(
                             "Стол уже занят: играют два игрока", 409
                         )
-                code = requested
+                room_code = requested
             else:
-                self._cleanup_stale(now)
-                code = self._find_open_table(now)
-                if code is None:
-                    code = self._new_code()
-                    self.tables[code] = Game()
-                game = self.tables[code]
+                room_code = self._find_open_table(now)
+                if room_code is None:
+                    room_code, _created = self._new_game()
+                game = self.tables[room_code]
 
-            result = game.join(name)
-            self._remember(code, game, result["token"])
-            state = self._with_table(result["state"], code)
-            return {"token": result["token"], "table": code, "state": state}
+            try:
+                result = game.join(name)
+            except Exception:
+                self._prune_code(room_code)
+                raise
+            self._remember(room_code, game, result["token"])
+            state = self._with_table(result["state"], room_code)
+            return {
+                "token": result["token"],
+                "table": room_code,
+                "code": room_code,
+                "room_name": self._room_display_name(room_code, game),
+                "state": state,
+            }
 
     def wait_state(
         self,
@@ -834,16 +922,62 @@ class SeaApp:
                 result["table"] = code
             return result
 
+    def list_rooms(self, include_full: bool = False) -> list[dict[str, Any]]:
+        now = time.monotonic()
+        rooms: list[dict[str, Any]] = []
+        with self._lock:
+            self._cleanup_stale(now)
+            for code, game in self.tables.items():
+                with game.cv:
+                    occupied = [p for p in game.seats if p is not None]
+                    full = len(occupied) >= 2
+                    open_room = bool(
+                        occupied
+                        and not full
+                        and game.phase == "waiting"
+                        and any(game._is_online(p, now) for p in occupied)
+                    )
+                    if not include_full and not open_room:
+                        continue
+                    room_name = self._room_display_name(code, game)
+                    host_seat = occupied[0].seat if occupied else None
+                    rooms.append(
+                        {
+                            "code": code,
+                            "table": code,
+                            "name": room_name,
+                            "room_name": room_name,
+                            "phase": game.phase,
+                            "state": game.phase,
+                            "full": full,
+                            "open": open_room,
+                            "players": [
+                                {
+                                    "seat": p.seat,
+                                    "name": p.name,
+                                    "online": game._is_online(p, now),
+                                    "ready": p.ready,
+                                    "host": p.seat == host_seat,
+                                }
+                                for p in occupied
+                            ],
+                        }
+                    )
+        return rooms
+
     def list_tables(self) -> list[dict[str, Any]]:
         now = time.monotonic()
         tables: list[dict[str, Any]] = []
         with self._lock:
+            self._cleanup_stale(now)
             for code, game in self.tables.items():
                 with game.cv:
                     occupied = [p for p in game.seats if p is not None]
                     tables.append(
                         {
                             "table": code,
+                            "code": code,
+                            "name": self._room_display_name(code, game),
                             "phase": game.phase,
                             "full": len(occupied) >= 2,
                             "players": [
@@ -875,6 +1009,19 @@ class SeaApp:
                 game.cv.notify_all()
 
     # ---- HTTP-диспетчер ----
+
+    def _account_name(self, data: dict[str, Any], raw_name: Any) -> Any:
+        """Имя из JWT аккаунта, если передан действующий токен."""
+        token = data.get("authToken") or data.get("accountToken")
+        verifier = self.verify_account_token
+        if isinstance(token, str) and token and callable(verifier):
+            try:
+                user = verifier(token)
+            except Exception:  # noqa: BLE001
+                user = None
+            if isinstance(user, dict) and isinstance(user.get("username"), str):
+                return user["username"]
+        return raw_name
 
     @staticmethod
     def _parse_json(body: bytes) -> dict[str, Any]:
@@ -920,6 +1067,14 @@ class SeaApp:
                     return json_response(200, {"urls": urls})
                 if path == "/api/tables":
                     return json_response(200, {"tables": self.list_tables()})
+                if path == "/api/rooms":
+                    query = parse_qs(parsed.query)
+                    all_raw = query.get("all", ["0"])[0].lower()
+                    include_full = all_raw in ("1", "true", "yes")
+                    return json_response(
+                        200,
+                        {"rooms": self.list_rooms(include_full=include_full)},
+                    )
                 if path == "/api/status":
                     return json_response(200, {"ok": True, **self.stats()})
                 if path == "/api/state":
@@ -935,9 +1090,33 @@ class SeaApp:
 
             if method == "POST":
                 data = self._parse_json(body)
-                if path == "/api/join":
-                    result = self.join(data.get("name"), token, data.get("table"))
+                if path == "/api/create":
+                    room_name = data.get("roomName")
+                    if room_name is None:
+                        room_name = data.get("room_name")
+                    result = self.create(
+                        self._account_name(data, data.get("name")), room_name
+                    )
                     return json_response(200, result)
+                if path == "/api/join":
+                    result = self.join(
+                        self._account_name(data, data.get("name")),
+                        token,
+                        data.get("table"),
+                        data.get("code"),
+                    )
+                    return json_response(200, result)
+                if path == "/api/rooms":
+                    all_raw = data.get("all")
+                    include_full = bool(all_raw) and str(all_raw).lower() in (
+                        "1",
+                        "true",
+                        "yes",
+                    )
+                    return json_response(
+                        200,
+                        {"rooms": self.list_rooms(include_full=include_full)},
+                    )
                 if path == "/api/place":
                     state = self.place_fleet(token, data.get("fleet"))
                     return json_response(200, {"state": state})

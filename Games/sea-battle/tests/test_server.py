@@ -9,6 +9,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -819,6 +820,241 @@ class HttpApiTests(unittest.TestCase):
         self.request("POST", "/api/leave", {}, d["token"])
         status, listing = self.request("GET", "/api/tables")
         self.assertNotIn(c["table"], {item["table"] for item in listing["tables"]})
+
+    def test_create_room_list_join_by_code_full_cycle(self) -> None:
+        status, created = self.request(
+            "POST",
+            "/api/create",
+            {"name": "Анна", "roomName": "  Вечерний   бой "},
+        )
+        self.assertEqual(status, 200)
+        code = created["code"]
+        self.assertEqual(created["table"], code)
+        self.assertEqual(len(code), 4)
+        self.assertTrue(all(ch in server.TABLE_CODE_CHARS for ch in code))
+        self.assertEqual(created["room_name"], "Вечерний бой")
+        self.assertEqual(created["state"]["table"], code)
+        self.assertEqual(created["state"]["room_name"], "Вечерний бой")
+        self.assertEqual(created["state"]["phase"], "waiting")
+        token_a = created["token"]
+
+        # Новая комната видна в списке открытых комнат (GET и POST).
+        status, listing = self.request("GET", "/api/rooms")
+        self.assertEqual(status, 200)
+        by_code = {room["code"]: room for room in listing["rooms"]}
+        self.assertIn(code, by_code)
+        room = by_code[code]
+        self.assertEqual(room["name"], "Вечерний бой")
+        self.assertEqual(room["room_name"], "Вечерний бой")
+        self.assertEqual(room["phase"], "waiting")
+        self.assertEqual(room["state"], "waiting")
+        self.assertTrue(room["open"])
+        self.assertFalse(room["full"])
+        self.assertEqual(len(room["players"]), 1)
+        self.assertEqual(room["players"][0]["name"], "Анна")
+        self.assertTrue(room["players"][0]["host"])
+
+        status, posted = self.request("POST", "/api/rooms", {})
+        self.assertEqual(status, 200)
+        self.assertIn(code, {r["code"] for r in posted["rooms"]})
+
+        # Вход по коду (code — новый алиас table), регистр не важен.
+        status, joined_b = self.request(
+            "POST", "/api/join", {"name": "Борис", "code": code.lower()}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(joined_b["table"], code)
+        self.assertEqual(joined_b["code"], code)
+        self.assertEqual(joined_b["state"]["table"], code)
+        self.assertEqual(joined_b["state"]["phase"], "placement")
+        self.assertEqual(joined_b["state"]["opponent"]["name"], "Анна")
+        token_b = joined_b["token"]
+
+        # Третий по тому же коду получает 409.
+        status, error = self.request(
+            "POST", "/api/join", {"name": "Третий", "code": code}
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("занят", error["error"])
+
+        # Заполненная комната не считается открытой, но видна с all=1.
+        status, open_list = self.request("GET", "/api/rooms")
+        self.assertNotIn(code, {r["code"] for r in open_list["rooms"]})
+        status, all_list = self.request("GET", "/api/rooms?all=1")
+        full_room = {r["code"]: r for r in all_list["rooms"]}[code]
+        self.assertTrue(full_room["full"])
+        self.assertFalse(full_room["open"])
+        self.assertEqual(len(full_room["players"]), 2)
+
+        status, tables = self.request("GET", "/api/tables")
+        table = {t["table"]: t for t in tables["tables"]}[code]
+        self.assertTrue(table["full"])
+        self.assertEqual(table["name"], "Вечерний бой")
+
+        # Расстановка, бой, выстрел и запрет реванша до конца партии.
+        status, placed_a = self.request(
+            "POST", "/api/place", {"fleet": FLEET_A}, token_a
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(placed_a["state"]["phase"], "placement")
+        status, placed_b = self.request(
+            "POST", "/api/place", {"fleet": FLEET_B}, token_b
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(placed_b["state"]["phase"], "battle")
+
+        status, fetched = self.request(
+            "GET", "/api/state?since=-1", token=token_a
+        )
+        self.assertEqual(status, 200)
+        state_a = fetched["state"]
+        self.assertEqual(state_a["table"], code)
+        shooter = token_a if state_a["turn"] == "you" else token_b
+        other = token_b if shooter == token_a else token_a
+        enemy_cells = CELLS_B if shooter == token_a else CELLS_A
+        miss_cell = next(c for c in range(100) if c not in enemy_cells)
+        status, shot = self.request(
+            "POST", "/api/shot", {"cell": miss_cell}, shooter
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(shot["state"]["turn"], "opponent")
+        status, error = self.request(
+            "POST", "/api/shot", {"cell": miss_cell}, shooter
+        )
+        self.assertEqual(status, 409)
+        status, error = self.request("POST", "/api/rematch", {}, token_a)
+        self.assertEqual(status, 409)
+
+        # После промаха ход перешёл к other; доводим партию до победы.
+        shooter, other = other, shooter
+        for _ in range(160):
+            status, fetched = self.request(
+                "GET", "/api/state?since=-1", token=shooter
+            )
+            self.assertEqual(status, 200)
+            current = fetched["state"]
+            if current["phase"] == "finished":
+                break
+            if current["turn"] != "you":
+                shooter, other = other, shooter
+                continue
+            board = current["boards"]["enemy"]
+            known = set(board["hits"]) | set(board["misses"])
+            cell = next(c for c in range(100) if c not in known)
+            status, result = self.request(
+                "POST", "/api/shot", {"cell": cell}, shooter
+            )
+            self.assertEqual(status, 200)
+            if result["state"]["phase"] == "finished":
+                break
+            if result["state"]["turn"] == "opponent":
+                shooter, other = other, shooter
+
+        status, fetched = self.request(
+            "GET", "/api/state?since=-1", token=token_a
+        )
+        final_state = fetched["state"]
+        self.assertEqual(final_state["phase"], "finished")
+        self.assertEqual(final_state["result"]["reason"], "victory")
+
+        # Реванш в той же комнате: оба соглашаются -> новая расстановка.
+        round_before = final_state["round"]
+        status, rematch_a = self.request(
+            "POST", "/api/rematch", {}, token_a
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(rematch_a["state"]["phase"], "finished")
+        self.assertTrue(rematch_a["state"]["rematch"]["you"])
+        status, rematch_b = self.request(
+            "POST", "/api/rematch", {}, token_b
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(rematch_b["state"]["phase"], "placement")
+        self.assertEqual(rematch_b["state"]["table"], code)
+        self.assertGreater(rematch_b["state"]["round"], round_before)
+
+        # Выход обоих удаляет комнату из списков.
+        status, _ = self.request("POST", "/api/leave", {}, token_a)
+        self.assertEqual(status, 200)
+        status, _ = self.request("POST", "/api/leave", {}, token_b)
+        self.assertEqual(status, 200)
+        status, open_list = self.request("GET", "/api/rooms?all=1")
+        self.assertNotIn(code, {r["code"] for r in open_list["rooms"]})
+        status, tables = self.request("GET", "/api/tables")
+        self.assertNotIn(code, {t["table"] for t in tables["tables"]})
+
+    def test_create_room_validation_collision_limit_and_cleanup(self) -> None:
+        app = self.httpd.app
+
+        # Валидация имени и названия комнаты.
+        status, _ = self.request("POST", "/api/create", {"name": "  "})
+        self.assertEqual(status, 400)
+        status, _ = self.request(
+            "POST", "/api/create", {"name": "Анна", "roomName": "х" * 33}
+        )
+        self.assertEqual(status, 400)
+        status, _ = self.request(
+            "POST", "/api/create", {"name": "Анна", "roomName": 123}
+        )
+        self.assertEqual(status, 400)
+
+        # Неизвестный/некорректный код и расхождение code/table.
+        for bad_code in ("ZZZZ", "AB1"):
+            status, error = self.request(
+                "POST", "/api/join", {"name": "Борис", "code": bad_code}
+            )
+            self.assertEqual(status, 404)
+            self.assertIn("не найден", error["error"].lower())
+
+        # Коллизия сгенерированного кода обрабатывается повтором.
+        with mock.patch.object(
+            server.secrets,
+            "choice",
+            side_effect=list("AAAA") + list("ABCD"),
+        ):
+            first = app.create("Анна")
+            second = app.create("Борис")
+        self.assertEqual(first["code"], "AAAA")
+        self.assertEqual(second["code"], "ABCD")
+        self.assertNotEqual(first["code"], second["code"])
+
+        # Несовпадающие code и table отклоняются.
+        with self.assertRaisesRegex(GameError, "не совпадают"):
+            app.join("Вера", table="AAAA", code="ABCD")
+
+        # Лимит комнат.
+        app2 = SeaApp()
+        with mock.patch.object(server, "MAX_ROOMS", 2):
+            app2.create("Анна")
+            app2.create("Борис")
+            with self.assertRaises(GameError) as ctx:
+                app2.create("Вера")
+            self.assertEqual(ctx.exception.status, 503)
+
+        # Комната с давно не в сети единственным игроком вычищается.
+        stale_app = SeaApp()
+        stale = stale_app.create("Анна")
+        stale_code = stale["code"]
+        stale_app.tables[stale_code].seats[0].online_until = (  # type: ignore[union-attr]
+            time.monotonic() - 1.0
+        )
+        self.assertNotIn(
+            stale_code,
+            {room["code"] for room in stale_app.list_rooms(include_full=True)},
+        )
+        self.assertNotIn(stale_code, stale_app.tables)
+
+    def test_legacy_auto_match_still_fills_open_created_room(self) -> None:
+        status, created = self.request(
+            "POST", "/api/create", {"name": "Анна", "roomName": "Открытая"}
+        )
+        self.assertEqual(status, 200)
+        status, joined = self.request(
+            "POST", "/api/join", {"name": "Борис"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(joined["table"], created["code"])
+        self.assertEqual(joined["state"]["phase"], "placement")
 
     def test_http_long_poll_is_woken_by_other_player(self) -> None:
         status, joined_a = self.request("POST", "/api/join", {"name": "Анна"})

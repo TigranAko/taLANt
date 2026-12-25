@@ -549,8 +549,9 @@ function saveBestFile(v) {
     fetch('api/record', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ best: v })
-    }).catch(() => {});
+      body: JSON.stringify({ best: v }),
+      keepalive: true
+    }).then(r => r.ok ? r.json() : null).catch(() => {});
   } catch (e) {}
 }
 function saveBest(v) {
@@ -695,13 +696,13 @@ function calcScore() {
 
 /* ---------- difficulty curve ---------- */
 function speedAt(pz) {
-  if (pz < 500) return 13 + (pz / 500) * 7;                 // 13 → 20
-  if (pz < 1500) return 20 + ((pz - 500) / 1000) * 8;       // 20 → 28
-  if (pz < 3000) return 28 + ((pz - 1500) / 1500) * 8;      // 28 → 36
-  return Math.min(42, 36 + (pz - 3000) * 0.0015);           // 36 → 42, soft cap
+  if (pz < 300) return 14 + (pz / 300) * 8;                  // 14 → 22
+  if (pz < 1100) return 22 + ((pz - 300) / 800) * 9;         // 22 → 31
+  if (pz < 2300) return 31 + ((pz - 1100) / 1200) * 9;       // 31 → 40
+  return Math.min(50, 40 + (pz - 2300) * 0.0035);            // 40 → 50, soft cap
 }
 function difficultyAt(z) {
-  return clamp((z - 250) / 3250, 0, 1);
+  return clamp((z - 80) / 2300, 0, 1);
 }
 
 const shadeCache = new Map();
@@ -878,6 +879,7 @@ function zoneAt(z) {
 
 /* ---------- toast / bonuses ---------- */
 let bonusHudCache = '';
+let bonusHudTimer = 0;
 function showToast(text, time) {
   G.toast = text;
   G.toastT = time || 2.2;
@@ -885,7 +887,9 @@ function showToast(text, time) {
   el.textContent = text;
   el.classList.add('show');
 }
-function updateBonusHud() {
+function updateBonusHud(force) {
+  if (!force && bonusHudTimer < 0.15) return;
+  bonusHudTimer = 0;
   let html = '';
   for (const k in POWERUPS) {
     const t = G.powerups[k];
@@ -907,7 +911,7 @@ function givePowerup(kind) {
   G.powerups[kind] = p.dur;
   showToast(p.icon + '  ' + p.name, 1.6);
   sfxPowerup(kind);
-  updateBonusHud();
+  updateBonusHud(true);
   trackMission('power', 1);
   if (kind === 'hoverboard') trackMission('hover', 1);
 }
@@ -954,6 +958,31 @@ function drawSky() {
   ctx.fillRect(0, horizon - H * 0.16, W, H * 0.16 + 30);
 }
 
+function araratCap(px, py, spread, depth, w, h) {
+  const topY = -h * py;
+  const botY = -h * (py - depth);
+  ctx.beginPath();
+  ctx.moveTo((px - spread) * w, botY);
+  ctx.lineTo(px * w, topY);
+  ctx.lineTo((px + spread) * w, botY);
+  ctx.lineTo((px + spread * 0.52) * w, botY - h * 0.028);
+  ctx.lineTo((px + spread * 0.18) * w, botY + h * 0.014);
+  ctx.lineTo((px - spread * 0.22) * w, botY - h * 0.02);
+  ctx.lineTo((px - spread * 0.6) * w, botY + h * 0.01);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(226,233,255,.9)';
+  ctx.fill();
+  // faint blue underside
+  ctx.fillStyle = 'rgba(150,168,214,.28)';
+  ctx.beginPath();
+  ctx.moveTo((px - spread) * w, botY);
+  ctx.lineTo(px * w, topY);
+  ctx.lineTo((px + spread) * w, botY);
+  ctx.lineTo(px * w, botY - h * 0.02);
+  ctx.closePath();
+  ctx.fill();
+}
+
 function drawArarat() {
   const par = -camX * 2.2;
   const baseY = horizon + 6;
@@ -964,66 +993,47 @@ function drawArarat() {
   // soft moonlight haze around the peaks
   drawGlow(cx - 0.08 * w, baseY - h * 0.8, w * 0.62, '140,160,235', 0.14);
 
+  // mountain is drawn in local coordinates (origin = base centre) so cached
+  // gradients stay valid while the silhouette scrolls with parallax
+  ctx.save();
+  ctx.translate(cx, baseY);
+
   // main silhouette: Greater and Lesser Ararat
-  const mtn = new Path2D();
-  mtn.moveTo(cx - 0.70 * w, baseY);
-  mtn.lineTo(cx - 0.34 * w, baseY - h * 0.52);
-  mtn.lineTo(cx - 0.10 * w, baseY - h);
-  mtn.lineTo(cx + 0.02 * w, baseY - h * 0.70);
-  mtn.lineTo(cx + 0.12 * w, baseY - h * 0.56);
-  mtn.lineTo(cx + 0.24 * w, baseY - h * 0.82);
-  mtn.lineTo(cx + 0.37 * w, baseY - h * 0.58);
-  mtn.lineTo(cx + 0.70 * w, baseY);
-  mtn.closePath();
-  ctx.fillStyle = cachedLinear('araratMain', 0, baseY - h, 0, baseY,
+  ctx.beginPath();
+  ctx.moveTo(-0.70 * w, 0);
+  ctx.lineTo(-0.34 * w, -h * 0.52);
+  ctx.lineTo(-0.10 * w, -h);
+  ctx.lineTo(0.02 * w, -h * 0.70);
+  ctx.lineTo(0.12 * w, -h * 0.56);
+  ctx.lineTo(0.24 * w, -h * 0.82);
+  ctx.lineTo(0.37 * w, -h * 0.58);
+  ctx.lineTo(0.70 * w, 0);
+  ctx.closePath();
+  ctx.fillStyle = cachedLinear('araratMain', 0, -h, 0, 0,
     0, '#5a6096', 0.55, '#333a68', 1, '#1c2145');
-  ctx.fill(mtn);
+  ctx.fill();
 
   // shaded left face for extra volume
   ctx.save();
-  ctx.clip(mtn);
-  const shade = cachedLinear('araratShade:' + Math.round(cx), cx - 0.7 * w, 0, cx, 0,
+  ctx.clip();
+  ctx.fillStyle = cachedLinear('araratShade', -0.7 * w, 0, 0, 0,
     0, 'rgba(20,26,54,.42)', 0.55, 'rgba(20,26,54,.10)', 1, 'rgba(20,26,54,0)');
-  ctx.fillStyle = shade;
-  ctx.fill(mtn);
+  ctx.fill();
 
   // snow caps, clipped to the mountain silhouette
-  function cap(px, py, spread, depth) {
-    const topY = baseY - h * py;
-    const botY = baseY - h * (py - depth);
-    ctx.beginPath();
-    ctx.moveTo(cx + (px - spread) * w, botY);
-    ctx.lineTo(cx + px * w, topY);
-    ctx.lineTo(cx + (px + spread) * w, botY);
-    ctx.lineTo(cx + (px + spread * 0.52) * w, botY - h * 0.028);
-    ctx.lineTo(cx + (px + spread * 0.18) * w, botY + h * 0.014);
-    ctx.lineTo(cx + (px - spread * 0.22) * w, botY - h * 0.02);
-    ctx.lineTo(cx + (px - spread * 0.6) * w, botY + h * 0.01);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(226,233,255,.9)';
-    ctx.fill();
-    // faint blue underside
-    ctx.fillStyle = 'rgba(150,168,214,.28)';
-    ctx.beginPath();
-    ctx.moveTo(cx + (px - spread) * w, botY);
-    ctx.lineTo(cx + px * w, topY);
-    ctx.lineTo(cx + (px + spread) * w, botY);
-    ctx.lineTo(cx + px * w, botY - h * 0.02);
-    ctx.closePath();
-    ctx.fill();
-  }
-  cap(-0.10, 0.995, 0.115, 0.24);
-  cap(0.24, 0.815, 0.075, 0.15);
+  araratCap(-0.10, 0.995, 0.115, 0.24, w, h);
+  araratCap(0.24, 0.815, 0.075, 0.15, w, h);
   ctx.restore();
 
   // moonlit rim on the left slope
   ctx.strokeStyle = 'rgba(196,210,248,.26)';
   ctx.lineWidth = Math.max(1, H * 0.0016);
   ctx.beginPath();
-  ctx.moveTo(cx - 0.70 * w, baseY);
-  ctx.lineTo(cx - 0.34 * w, baseY - h * 0.52);
-  ctx.lineTo(cx - 0.10 * w, baseY - h);
+  ctx.moveTo(-0.70 * w, 0);
+  ctx.lineTo(-0.34 * w, -h * 0.52);
+  ctx.lineTo(-0.10 * w, -h);
   ctx.stroke();
+  ctx.restore();
 }
 
 function drawCitySign() {
@@ -1962,14 +1972,15 @@ function drawPowerup(o) {
 /* ---------- player ---------- */
 function drawPlayer() {
   const p = G.player;
-  const ground = P(p.x, 0, G.pz);
+  const shadowY = p.platform ? obstacleTop(p.platform) : 0;
+  const ground = P(p.x, shadowY, G.pz);
   const s = ground.s;
 
   // shadow
   ctx.save();
   ctx.translate(ground.x, ground.y);
   ctx.scale(s, s);
-  ctx.globalAlpha = 0.34 / (1 + p.y * 1.6);
+  ctx.globalAlpha = 0.34 / (1 + Math.max(0, p.y - shadowY) * 1.6);
   ctx.fillStyle = '#000';
   ctx.beginPath(); ctx.ellipse(0, 0, 0.42, 0.12, 0, 0, 6.2832); ctx.fill();
   ctx.restore();
@@ -2332,19 +2343,13 @@ function drawFog() {
   // haze band that hugs the horizon, keeping the sky and Ararat visible
   if (zoneAt(G.pz).type !== 'tunnel') {
     const top = horizon - H * 0.16;
-    const g = ctx.createLinearGradient(0, top, 0, horizon + H * 0.32);
-    g.addColorStop(0, 'rgba(16,22,46,0)');
-    g.addColorStop(0.38, 'rgba(18,24,48,.42)');
-    g.addColorStop(0.58, 'rgba(18,24,48,.55)');
-    g.addColorStop(1, 'rgba(13,19,40,0)');
-    ctx.fillStyle = g;
+    ctx.fillStyle = cachedLinear('fogHaze', 0, top, 0, horizon + H * 0.32,
+      0, 'rgba(16,22,46,0)', 0.38, 'rgba(18,24,48,.42)', 0.58, 'rgba(18,24,48,.55)', 1, 'rgba(13,19,40,0)');
     ctx.fillRect(0, top, W, H * 0.48);
   }
 
-  const v = ctx.createRadialGradient(W / 2, H * 0.55, H * 0.3, W / 2, H * 0.55, H * 0.95);
-  v.addColorStop(0, 'rgba(0,0,0,0)');
-  v.addColorStop(1, 'rgba(0,0,0,.32)');
-  ctx.fillStyle = v;
+  ctx.fillStyle = cachedRadial('vignette', W / 2, H * 0.55, H * 0.3, W / 2, H * 0.55, H * 0.95,
+    0, 'rgba(0,0,0,0)', 1, 'rgba(0,0,0,.32)');
   ctx.fillRect(0, 0, W, H);
 }
 
@@ -2370,12 +2375,13 @@ function drawFlash() {
 /* ---------- spawning ---------- */
 function pickSpawnPattern(diff) {
   const weights = [
-    ['single', 2.2 - 1.1 * diff],
-    ['twin', 0.45 + 1.55 * diff],
-    ['gate', 0.7 + 0.5 * diff],
-    ['zigzag', 0.35 + 1.15 * diff],
-    ['train', 0.75 + 0.5 * diff],
-    ['breather', Math.max(0.06, 0.5 - 0.44 * diff)]
+    ['single', 1.5 - 0.95 * diff],
+    ['twin', 0.45 + 1.35 * diff],
+    ['gate', 0.55 + 0.75 * diff],
+    ['zigzag', 0.35 + 1.25 * diff],
+    ['train', 0.7 + 0.85 * diff],
+    ['gauntlet', diff > 0.3 ? 0.95 * diff : 0],
+    ['breather', Math.max(0.025, 0.32 - 0.295 * diff)]
   ];
   let total = 0;
   for (const w of weights) total += w[1];
@@ -2387,8 +2393,13 @@ function randLane() { return Math.floor(Math.random() * 3); }
 function otherLanes(lane) { return [0, 1, 2].filter(l => l !== lane); }
 function pickObstacle(diff, allowTrain) {
   const r = Math.random();
-  if (allowTrain && r < 0.34) return 'train';
-  return r < 0.67 ? 'low' : 'high';
+  if (allowTrain && r < 0.36) return 'train';
+  return r < 0.68 + diff * 0.06 ? 'low' : 'high';
+}
+function adjacentLane(lane) {
+  if (lane === 0) return 1;
+  if (lane === 2) return 1;
+  return Math.random() < 0.5 ? 0 : 2;
 }
 
 function spawnChunk() {
@@ -2397,9 +2408,9 @@ function spawnChunk() {
   const pattern = pickSpawnPattern(diff);
   const lows = [];
   let maxLen = 0;
-  let freeLane = randLane();
-  let safeLane = freeLane;
+  let safeLane = randLane();
   let trainLane = -1;
+  let multiWave = false;
 
   // place one obstacle; a second train in the same chunk turns into a barrier
   const place = (lane, type, z) => {
@@ -2424,49 +2435,68 @@ function spawnChunk() {
       maxLen = Math.max(maxLen, z - z0 + 1.15);
     }
   };
+  const placeBarrier = (lane, z) => {
+    const high = Math.random() < 0.36 + 0.24 * diff;
+    place(lane, high ? 'high' : 'low', z);
+  };
+  const waveGap = 13 + Math.min(5, G.speed * 0.1);
 
   if (pattern === 'single') {
     const lane = randLane();
     place(lane, pickObstacle(diff, true), z0);
     const opts = otherLanes(lane);
-    freeLane = safeLane = opts[Math.floor(Math.random() * opts.length)];
+    safeLane = opts[Math.floor(Math.random() * opts.length)];
   } else if (pattern === 'twin') {
-    freeLane = safeLane = randLane();
-    for (const lane of otherLanes(freeLane)) {
+    safeLane = randLane();
+    for (const lane of otherLanes(safeLane)) {
       place(lane, pickObstacle(diff, trainLane < 0), z0);
     }
   } else if (pattern === 'gate') {
-    freeLane = safeLane = randLane();
-    const type = diff > 0.5 && Math.random() < 0.45 ? 'high' : 'low';
-    for (const lane of otherLanes(freeLane)) place(lane, type, z0);
+    safeLane = randLane();
+    const type = diff > 0.4 && Math.random() < 0.55 ? 'high' : 'low';
+    for (const lane of otherLanes(safeLane)) place(lane, type, z0);
   } else if (pattern === 'zigzag') {
-    const l1 = randLane();
-    let l2 = randLane();
-    while (l2 === l1) l2 = randLane();
-    safeLane = 3 - l1 - l2;
-    freeLane = safeLane;
-    place(l1, Math.random() < 0.6 ? 'low' : 'high', z0);
-    place(l2, Math.random() < 0.6 ? 'low' : 'high', z0 + 11);
-    maxLen = Math.max(maxLen, 12.2);
+    // two staggered walls across two lanes: the open lane shifts by one
+    multiWave = true;
+    safeLane = randLane();
+    const nextSafe = adjacentLane(safeLane);
+    for (const lane of otherLanes(safeLane)) placeBarrier(lane, z0);
+    const wz = z0 + waveGap;
+    for (const lane of otherLanes(nextSafe)) placeBarrier(lane, wz);
+    maxLen = Math.max(maxLen, wz - z0 + 3.4);
+  } else if (pattern === 'gauntlet') {
+    // three staggered walls at high difficulty; every wave always leaves one lane open
+    multiWave = true;
+    safeLane = randLane();
+    let curSafe = safeLane;
+    let wz = z0;
+    for (let w = 0; w < 3; w++) {
+      if (w > 0) {
+        curSafe = adjacentLane(curSafe);
+        wz += waveGap;
+      }
+      for (const lane of otherLanes(curSafe)) placeBarrier(lane, wz);
+    }
+    maxLen = Math.max(maxLen, wz - z0 + 3.4);
   } else if (pattern === 'train') {
     const lane = randLane();
     place(lane, 'train', z0);
     let lane2 = -1;
-    if (Math.random() < 0.55) {
+    if (Math.random() < 0.55 + 0.2 * diff) {
       const opts = otherLanes(lane);
       lane2 = opts[Math.floor(Math.random() * opts.length)];
-      place(lane2, Math.random() < 0.55 ? 'low' : 'high', z0 + 1 + Math.random() * 4);
+      place(lane2, Math.random() < 0.5 ? 'low' : 'high', z0 + 1 + Math.random() * 4);
     }
-    freeLane = safeLane = otherLanes(lane).find(l => l !== lane2);
+    safeLane = otherLanes(lane).find(l => l !== lane2);
   } else {
-    // breather: a few calm metres to breathe and collect
-    freeLane = safeLane = randLane();
+    // breather: a short calm stretch to breathe and collect
+    safeLane = randLane();
   }
 
   let coinStart = z0 + 1.2;
 
   // bonus pickup in the safe lane
-  const powerChance = pattern === 'breather' ? 0.32 : 0.16;
+  const powerChance = pattern === 'breather' ? 0.28 : 0.16;
   if (Math.random() < powerChance) {
     const ptype = POWERUP_SPAWN[Math.floor(Math.random() * POWERUP_SPAWN.length)];
     G.objects.push({
@@ -2479,14 +2509,19 @@ function spawnChunk() {
 
   // coin line in the safe lane
   if (Math.random() < (pattern === 'breather' ? 0.98 : 0.9)) {
-    const n = (pattern === 'breather' ? 6 : 3) + Math.floor(Math.random() * 3);
+    let n = (pattern === 'breather' ? 6 : 3) + Math.floor(Math.random() * 3);
+    if (multiWave) {
+      // keep the trail inside the first, currently safe stretch of a multi-wave pattern
+      const room = Math.floor((waveGap - 2.2 - (coinStart - z0)) / 2.4) + 1;
+      n = Math.max(1, Math.min(n, room));
+    }
     for (let i = 0; i < n; i++) {
       G.objects.push({
         kind: 'coin', x: LANES[safeLane], y: 0.72,
         z: coinStart + i * 2.4, phase: Math.random() * 6.28
       });
     }
-    maxLen = Math.max(maxLen, coinStart - z0 + n * 2.4);
+    maxLen = Math.max(maxLen, coinStart - z0 + (n - 1) * 2.4 + 1.2);
   }
 
   // arc of coins over each low barrier (reward for jumping)
@@ -2502,7 +2537,10 @@ function spawnChunk() {
     }
   }
 
-  const gap = (13 + G.speed * 0.42 + Math.random() * 5) * (1 - diff * 0.1);
+  const gap = Math.max(
+    G.speed * 0.56,
+    (9.5 + G.speed * 0.35 + Math.random() * 4) * (1 - diff * 0.14)
+  );
   G.spawnZ = z0 + Math.max(maxLen, 5) + gap;
 }
 
@@ -2526,13 +2564,18 @@ function updatePlaying(dt) {
   // daily mission distance + periodic save
   trackMission('dist', G.speed * dt);
   missionFlushT += dt;
-  if (missionFlushT > 2 && missionsDirty) { missionFlushT = 0; saveMissions(); }
+  if (missionFlushT > 2) {
+    missionFlushT = 0;
+    if (missionsDirty) saveMissions();
+    saveRunSnapshot();
+  }
 
   // power-up timers
   for (const k in G.powerups) {
     if (G.powerups[k] > 0) G.powerups[k] = Math.max(0, G.powerups[k] - dt);
   }
   if (G.invuln > 0) G.invuln = Math.max(0, G.invuln - dt);
+  if (G.flash > 0) G.flash = Math.max(0, G.flash - dt * 1.1);
   if (G.toastT > 0) {
     G.toastT -= dt;
     if (G.toastT <= 0) $('toast').classList.remove('show');
@@ -2547,12 +2590,50 @@ function updatePlaying(dt) {
     p.y += (3.05 - p.y) * Math.min(1, dt * 5);
     p.vy = 0;
     p.onGround = false;
+    p.platform = null;
     p.rollT = 0;
   } else {
+    // stay on top of a train / barrier while it scrolls under the runner
+    if (p.platform) {
+      const sup = p.platform;
+      const stillOn = p.onGround && !sup.dead && G.objects.indexOf(sup) !== -1 &&
+        Math.abs(sup.x - p.x) <= 1.02 &&
+        G.pz + 0.28 >= sup.z && G.pz - 0.28 <= sup.z + sup.len;
+      if (stillOn) {
+        p.y = obstacleTop(sup);
+        p.vy = 0;
+      } else {
+        p.platform = null;
+        p.onGround = false;
+        p.vy = 0;
+      }
+    }
     if (!p.onGround) {
-      p.vy -= GRAVITY * dt;
-      p.y += p.vy * dt;
-      if (p.y <= 0) { p.y = 0; p.vy = 0; p.onGround = true; }
+      // small fixed substeps keep jump height and top-landing exact even on low FPS
+      let rem = dt;
+      while (rem > 0.0001) {
+        const h = rem > 1 / 120 ? 1 / 120 : rem;
+        rem -= h;
+        const prevY = p.y;
+        p.vy -= GRAVITY * h;
+        const nextY = p.y + p.vy * h;
+        if (p.vy <= 0) {
+          const surf = findLandingSurface(prevY, nextY);
+          if (surf) {
+            p.y = surf.top;
+            p.vy = 0;
+            p.onGround = true;
+            p.platform = surf.o;
+            p.rollT = 0;
+            break;
+          }
+        }
+        if (nextY <= 0) {
+          p.y = 0; p.vy = 0; p.onGround = true; p.platform = null;
+          break;
+        }
+        p.y = nextY;
+      }
     }
     if (p.jumpBuf > 0) {
       p.jumpBuf -= dt;
@@ -2618,8 +2699,37 @@ function updatePlaying(dt) {
     }
   }
 
-  updateHud();
-  updateBonusHud();
+  hudTimer += dt;
+  bonusHudTimer += dt;
+  updateHud(false);
+  updateBonusHud(false);
+}
+
+function obstacleTop(o) {
+  if (o.kind === 'high') return o.yTop;
+  if (o.kind === 'train') return o.h;
+  if (o.kind === 'low') return o.h;
+  return 0;
+}
+
+function findLandingSurface(prevY, nextY) {
+  const p = G.player;
+  let best = null;
+  let bestTop = -1;
+  for (let i = 0; i < G.objects.length; i++) {
+    const o = G.objects[i];
+    if (o.dead) continue;
+    if (o.kind !== 'train' && o.kind !== 'low' && o.kind !== 'high') continue;
+    const top = obstacleTop(o);
+    if (top < 0.4) continue;
+    if (Math.abs(o.x - p.x) > 1.0) continue;
+    if (G.pz + 0.28 < o.z || G.pz - 0.28 > o.z + o.len) continue;
+    if (prevY >= top - 0.1 && nextY <= top + 0.02 && top > bestTop) {
+      best = o;
+      bestTop = top;
+    }
+  }
+  return best ? { o: best, top: bestTop } : null;
 }
 
 function breakShield() {
@@ -2631,6 +2741,7 @@ function breakShield() {
   const pp = P(G.player.x, G.player.y + 0.8, G.pz);
   addParticles(pp.x, pp.y, 18, ['#8fd0ff', '#d6ecff', '#4aa8ff'], 220);
   sfxShield();
+  updateBonusHud(true);
 }
 
 function breakHoverboard() {
@@ -2642,7 +2753,7 @@ function breakHoverboard() {
   const pp = P(G.player.x, G.player.y + 0.5, G.pz);
   addParticles(pp.x, pp.y, 20, ['#5ce1e6', '#d9ffff', '#38b6c9'], 230);
   sfxShield();
-  updateBonusHud();
+  updateBonusHud(true);
 }
 
 function testCollision(o, p, pz0, pz1) {
@@ -2651,9 +2762,11 @@ function testCollision(o, p, pz0, pz1) {
   if (Math.abs(o.x - p.x) > 1.07) return false;
   const py0 = p.y;
   const py1 = p.y + (p.rollT > 0 ? 0.8 : 1.55);
-  if (o.kind === 'train') return true;            // trains can't be jumped
-  if (o.kind === 'low') return py0 < o.h - 0.22;  // forgiving jump clearance
-  if (o.kind === 'high') return py1 > o.yBottom + 0.08 && py0 < o.yTop;
+  // standing or landing on the top surface is always safe
+  if (p.platform === o && p.onGround) return false;
+  if (o.kind === 'train') return py0 < o.h - 0.14; // safe only on / above the roof
+  if (o.kind === 'low') return py0 < o.h - 0.22;   // forgiving jump clearance
+  if (o.kind === 'high') return py1 > o.yBottom + 0.08 && py0 < o.yTop - 0.14;
   return false;
 }
 
@@ -2694,6 +2807,198 @@ function collectCoin(o) {
   addParticles(p.x, p.y, 6, ['#ffd75e', '#fff3b0', '#ffb52e'], 130);
 }
 
+/* ---------- run snapshot persistence ---------- */
+const RUN_KEY = 'subwayRunnerRunV2';
+let resumeSnapshot = null;
+function buildRunSnapshot() {
+  if (G.state !== 'playing' && G.state !== 'paused' && G.state !== 'resuming') return null;
+  const p = G.player;
+  if (!p || !isFinite(G.pz) || G.pz < 2) return null;
+  const objects = [];
+  let platformIdx = -1;
+  for (let i = 0; i < G.objects.length; i++) {
+    const o = G.objects[i];
+    if (o.dead) continue;
+    if (o.kind === 'coin' || o.kind === 'power') {
+      if (o.z < G.pz - 5) continue;
+      if (o === p.platform) platformIdx = objects.length;
+      objects.push({ kind: o.kind, ptype: o.ptype, x: o.x, y: o.y, z: o.z, phase: o.phase });
+    } else if (o.kind === 'train' || o.kind === 'low' || o.kind === 'high') {
+      if (o === p.platform) platformIdx = objects.length;
+      objects.push({
+        kind: o.kind, x: o.x, z: o.z, len: o.len, h: o.h,
+        yBottom: o.yBottom, yTop: o.yTop, colorIdx: o.colorIdx,
+        lane: o.lane, passed: !!o.passed
+      });
+    }
+  }
+  return {
+    v: 2, savedAt: Date.now(),
+    pz: G.pz, time: G.time, runPhase: G.runPhase, camXs: G.camXs,
+    coins: G.coins, extraScore: G.extraScore, spawnZ: G.spawnZ,
+    powerups: {
+      magnet: G.powerups.magnet, jetpack: G.powerups.jetpack,
+      sneakers: G.powerups.sneakers, x2: G.powerups.x2,
+      shield: G.powerups.shield, hoverboard: G.powerups.hoverboard
+    },
+    invuln: G.invuln,
+    player: {
+      lane: p.lane, x: p.x, y: p.y, vy: p.vy, onGround: p.onGround,
+      rollT: p.rollT, jumpBuf: p.jumpBuf, platformIdx: platformIdx
+    },
+    objects: objects
+  };
+}
+function saveRunSnapshot() {
+  const snap = buildRunSnapshot();
+  if (!snap) return false;
+  try { localStorage.setItem(RUN_KEY, JSON.stringify(snap)); } catch (e) {}
+  return true;
+}
+function clearRunSnapshot() {
+  resumeSnapshot = null;
+  try { localStorage.removeItem(RUN_KEY); } catch (e) {}
+  updateContinueButton();
+}
+function loadRunSnapshot() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(RUN_KEY) || 'null'); } catch (e) { s = null; }
+  if (!s || typeof s !== 'object') return null;
+  if ((s.v !== 1 && s.v !== 2) || !isFinite(s.pz) || s.pz < 1) return null;
+  if (!Array.isArray(s.objects) || s.objects.length > 3000 || !s.player || typeof s.player !== 'object') return null;
+  return s;
+}
+function updateContinueButton() {
+  const btn = $('btnContinue');
+  if (!btn) return;
+  if (resumeSnapshot && resumeSnapshot.pz >= 1) {
+    btn.classList.remove('hidden');
+    btn.textContent = '▶ Продолжить забег · ' + Math.floor(resumeSnapshot.pz) + ' м';
+  } else {
+    btn.classList.add('hidden');
+  }
+}
+function resumeRun() {
+  resetMissionsForNewDay();
+  const s = resumeSnapshot || loadRunSnapshot();
+  if (!s) { clearRunSnapshot(); return false; }
+  resumeSnapshot = s;
+  saveMissions();
+  ensureAudio();
+  document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  G.state = 'playing';
+  G.pz = Number(s.pz) || 0;
+  G.speed = speedAt(G.pz);
+  G.time = isFinite(s.time) ? Number(s.time) : 0;
+  G.runPhase = isFinite(s.runPhase) ? Number(s.runPhase) : 0;
+  G.camXs = isFinite(s.camXs) ? Number(s.camXs) : 0;
+  G.coins = Math.max(0, Math.floor(Number(s.coins) || 0));
+  G.extraScore = isFinite(s.extraScore) ? Number(s.extraScore) : 0;
+  G.multiplier = multiplierFor(G.pz);
+  G.spawnZ = Math.max(G.pz + 30, isFinite(s.spawnZ) ? Number(s.spawnZ) : 0);
+  G.shake = 0;
+  G.flash = 0;
+  G.dyingT = 0;
+  G.resumeT = 0;
+  G.countShown = 0;
+  G.toastT = 0;
+  G.invuln = Math.max(1.8, isFinite(s.invuln) ? Math.min(4, Number(s.invuln)) : 0);
+  G.powerups = { magnet: 0, jetpack: 0, sneakers: 0, x2: 0, shield: 0, hoverboard: 0 };
+  if (s.powerups && typeof s.powerups === 'object') {
+    for (const k in G.powerups) {
+      const v = Number(s.powerups[k]);
+      if (isFinite(v) && v > 0) G.powerups[k] = Math.min(POWERUPS[k].dur, v);
+    }
+  }
+  G.objects.length = 0;
+  let platIdx = -1;
+  for (let i = 0; i < s.objects.length; i++) {
+    const o = s.objects[i];
+    if (!o || typeof o !== 'object') continue;
+    if (o.kind === 'coin' || o.kind === 'power') {
+      if (o.kind === 'power' && !POWERUPS[o.ptype]) continue;
+      if (!isFinite(o.x) || !isFinite(o.y) || !isFinite(o.z)) continue;
+      if (i === s.player.platformIdx) platIdx = G.objects.length;
+      G.objects.push({
+        kind: o.kind, ptype: o.ptype, x: Number(o.x), y: Number(o.y), z: Number(o.z),
+        phase: isFinite(o.phase) ? Number(o.phase) : Math.random() * 6.28
+      });
+    } else if (o.kind === 'train' || o.kind === 'low' || o.kind === 'high') {
+      if (!isFinite(o.x) || !isFinite(o.z) || !isFinite(o.len)) continue;
+      if (i === s.player.platformIdx) platIdx = G.objects.length;
+      const obj = {
+        kind: o.kind, x: Number(o.x), z: Number(o.z), len: Math.max(0.5, Number(o.len)),
+        h: isFinite(o.h) ? Number(o.h) : 2.45,
+        lane: isFinite(o.lane) ? Number(o.lane) : 0,
+        colorIdx: isFinite(o.colorIdx) ? Number(o.colorIdx) : 0,
+        passed: !!o.passed
+      };
+      if (o.kind === 'low') obj.h = 0.68;
+      else if (o.kind === 'high') {
+        obj.yBottom = isFinite(o.yBottom) ? Number(o.yBottom) : 1.3;
+        obj.yTop = isFinite(o.yTop) ? Number(o.yTop) : 2.45;
+        obj.h = obj.yTop;
+      } else obj.h = isFinite(o.h) ? Number(o.h) : 2.45;
+      G.objects.push(obj);
+    }
+  }
+  const pl = s.player;
+  const lane = clamp(Math.round(Number(pl.lane) || 1), 0, 2);
+  G.player = {
+    lane: lane,
+    x: isFinite(pl.x) ? Number(pl.x) : LANES[lane],
+    y: Math.max(0, isFinite(pl.y) ? Number(pl.y) : 0),
+    vy: isFinite(pl.vy) ? Number(pl.vy) : 0,
+    onGround: !!pl.onGround,
+    rollT: Math.max(0, Math.min(1, Number(pl.rollT) || 0)),
+    jumpBuf: 0,
+    platform: null
+  };
+  const p = G.player;
+  if (p.onGround && p.y > 0.05) {
+    const plat = platIdx >= 0 ? G.objects[platIdx] : null;
+    if (plat && plat.kind !== 'coin' && plat.kind !== 'power' &&
+        Math.abs(obstacleTop(plat) - p.y) < 0.3) {
+      p.platform = plat;
+      p.y = obstacleTop(plat);
+    } else {
+      p.onGround = false;
+      p.vy = 0;
+    }
+  } else if (p.y <= 0.05) {
+    p.y = 0; p.onGround = true; p.vy = 0;
+  }
+  G.particles.length = 0;
+  G.zone = zoneAt(G.pz);
+  while (G.spawnZ < G.pz + 170) spawnChunk();
+  $('toast').classList.remove('show');
+  $('countdown').classList.add('hidden');
+  $('tutorial').classList.add('hidden');
+  $('menu').classList.add('hidden');
+  $('pause').classList.add('hidden');
+  $('over').classList.add('hidden');
+  $('missions').classList.add('hidden');
+  $('settings').classList.add('hidden');
+  $('shop').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  hudScore = -1; hudCoins = -1; hudMult = -1; hudTimer = 0; bonusHudTimer = 0; bonusHudCache = '';
+  updateHud(true);
+  updateBonusHud(true);
+  renderMissions();
+  showToast('Забег продолжен · ' + Math.floor(G.pz) + ' м', 1.8);
+  lastT = performance.now();
+  saveRunSnapshot();
+  updateContinueButton();
+  sfxStart();
+  return true;
+}
+function saveAllProgress() {
+  saveMissions();
+  saveSkins();
+  saveSettings();
+  if (G.state === 'playing' || G.state === 'paused' || G.state === 'resuming') saveRunSnapshot();
+}
+
 /* ---------- flow ---------- */
 let tutorialReturn = null;
 function startGame(force) {
@@ -2710,11 +3015,12 @@ function startGame(force) {
   $('tutorial').classList.add('hidden');
   resetMissionsForNewDay();
   saveMissions();
+  clearRunSnapshot();
   ensureAudio();
   document.activeElement && document.activeElement.blur && document.activeElement.blur();
   G.state = 'playing';
   G.pz = 0;
-  G.speed = 13;
+  G.speed = speedAt(0);
   G.time = 0;
   G.runPhase = 0;
   G.camXs = 0;
@@ -2736,7 +3042,7 @@ function startGame(force) {
   G.toastT = 0;
   $('toast').classList.remove('show');
   $('countdown').classList.add('hidden');
-  G.player = { lane: 1, x: 0, y: 0, vy: 0, onGround: true, rollT: 0, jumpBuf: 0 };
+  G.player = { lane: 1, x: 0, y: 0, vy: 0, onGround: true, rollT: 0, jumpBuf: 0, platform: null };
   while (G.spawnZ < G.pz + 170) spawnChunk();
   $('menu').classList.add('hidden');
   $('pause').classList.add('hidden');
@@ -2748,8 +3054,11 @@ function startGame(force) {
   hudScore = -1;
   hudCoins = -1;
   hudMult = -1;
-  updateHud();
-  updateBonusHud();
+  hudTimer = 0;
+  bonusHudTimer = 0;
+  bonusHudCache = '';
+  updateHud(true);
+  updateBonusHud(true);
   renderMissions();
   showToast('Երևան · поехали!', 2.0);
   lastT = performance.now();
@@ -2764,18 +3073,22 @@ function crash() {
   G.flash = 1;
   G.score = calcScore();
   saveMissions();
+  clearRunSnapshot();
+  if (G.player) G.player.platform = null;
   const p = P(G.player.x, G.player.y + 0.8, G.pz);
   addParticles(p.x, p.y, 30, ['#ff7a2f', '#ffd166', '#ff4d4d', '#ffffff'], 280);
   G.powerups = { magnet: 0, jetpack: 0, sneakers: 0, x2: 0, shield: 0, hoverboard: 0 };
   G.invuln = 0;
   G.toastT = 0;
   $('toast').classList.remove('show');
-  updateBonusHud();
+  updateBonusHud(true);
   sfxCrash();
 }
 
 function endRun() {
+  if (G.state === 'over') return;
   G.state = 'over';
+  clearRunSnapshot();
   const score = G.score;
   saveMissions();
   const isRecord = score > G.best;
@@ -2807,9 +3120,13 @@ function beginResume() {
 function togglePause(force) {
   if (G.state === 'playing') {
     G.state = 'paused';
+    saveRunSnapshot();
+    saveMissions();
     $('pause').classList.remove('hidden');
   } else if (G.state === 'resuming') {
     G.state = 'paused';
+    saveRunSnapshot();
+    saveMissions();
     $('countdown').classList.add('hidden');
     $('pause').classList.remove('hidden');
   } else if (G.state === 'paused' && force !== false) {
@@ -2830,6 +3147,7 @@ function doJump() {
   if (G.powerups.jetpack > 0) return;
   if (p.onGround) {
     p.onGround = false;
+    p.platform = null;
     p.vy = G.powerups.sneakers > 0 ? 13.6 : 11.8;
     p.rollT = 0;
     trackMission('jumps', 1);
@@ -2853,10 +3171,12 @@ function doRoll() {
 }
 
 /* ---------- HUD ---------- */
-let hudScore = -1, hudCoins = -1, hudMult = -1;
-function updateHud() {
+let hudScore = -1, hudCoins = -1, hudMult = -1, hudTimer = 0;
+function updateHud(force) {
   const sc = calcScore();
   G.score = sc;
+  if (!force && hudTimer < 0.1) return;
+  hudTimer = 0;
   if (sc !== hudScore) { hudScore = sc; $('score').textContent = sc; }
   if (G.coins !== hudCoins) { hudCoins = G.coins; $('coinCount').textContent = G.coins; }
   const eff = effectiveMultiplier();
@@ -3108,6 +3428,7 @@ function closeShop() {
 }
 
 $('btnStart').addEventListener('click', () => startGame());
+$('btnContinue').addEventListener('click', () => resumeRun());
 $('btnRestart').addEventListener('click', () => startGame());
 $('btnRestartPause').addEventListener('click', () => startGame());
 $('btnResume').addEventListener('click', () => togglePause());
@@ -3160,10 +3481,12 @@ $('btnTutorialBack').addEventListener('click', () => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    saveMissions();
-    if (G.state === 'playing') togglePause();
+    saveAllProgress();
+    if (G.state === 'playing' || G.state === 'resuming') togglePause();
   }
 });
+window.addEventListener('pagehide', saveAllProgress);
+window.addEventListener('beforeunload', saveAllProgress);
 
 /* ---------- main loop ---------- */
 function update(dt) {
@@ -3266,9 +3589,11 @@ loadSettings();
 loadMissions();
 loadTutorial();
 loadSkins();
+resumeSnapshot = loadRunSnapshot();
 G.best = loadBestLocal();
 $('bestHud').textContent = G.best;
 $('btnMute').textContent = muted ? '🔇' : '🔊';
+updateContinueButton();
 renderMissions();
 renderSettings();
 renderShop();
@@ -3301,6 +3626,16 @@ window.__subway = {
   roll: doRoll,
   pause: togglePause,
   zone: zoneAt,
+  speedAt: speedAt,
+  difficultyAt: difficultyAt,
+  obstacleTop: obstacleTop,
+  collision: testCollision,
+  landing: findLandingSurface,
+  resume: resumeRun,
+  saveRun: saveRunSnapshot,
+  clearRun: clearRunSnapshot,
+  spawnChunk: spawnChunk,
+  snapshot: buildRunSnapshot,
   pal: function () { return { skin: PAL.id, board: BOARD.id }; },
   shop: openShop,
   buy: buyOrSelect,

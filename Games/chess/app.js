@@ -6,7 +6,11 @@
   const $ = (id) => document.getElementById(id);
 
   const LEVEL_NAMES = { easy: 'Лёгкий', medium: 'Средний', hard: 'Сложный' };
-  const MODE_NAMES = { ai: 'С компьютером', local: 'Вдвоём' };
+  const MODE_NAMES = { ai: 'С компьютером', local: 'Вдвоём', lan: 'По сети' };
+  const OFFLINE_SAVE_KEY = 'chess_save_v1';
+  const LAN_SESSION_KEY = 'chess_lan_session_v1';
+  const LAN_GAME_KEY = 'chess_lan_game_v1';
+  const NET_NAME_KEY = 'chess_name';
   const COLOR_NAMES = { w: 'белые', b: 'чёрные' };
   const PIECE_NAMES = {
     K: 'король', Q: 'ферзь', R: 'ладья', B: 'слон', N: 'конь', P: 'пешка',
@@ -40,6 +44,26 @@
     promo: null,
   };
 
+  const NET = {
+    ws: null,
+    connecting: false,
+    open: false,
+    token: null,
+    code: null,
+    room: null,
+    playerId: null,
+    playerName: '',
+    rooms: [],
+    queued: null,
+    reconnectTimer: null,
+    attempts: 0,
+    lanGame: false,
+    gameId: 0,
+    rematchPending: false,
+    pingTimer: null,
+    intentionalClose: false,
+  };
+
   // ------------------------------------------------------------- DOM
   const boardEl = $('board');
   const promoEl = $('promo');
@@ -55,6 +79,11 @@
   const newModal = $('newModal');
   const resultModal = $('resultModal');
   const boardWrap = boardEl.parentElement;
+  const lanModal = $('lanModal');
+  const lanBtn = $('lanBtn');
+  const lanBadge = $('lanBadge');
+  const lanHome = $('lanHome');
+  const lanLobby = $('lanLobby');
 
   function readSoundPref() {
     try {
@@ -203,7 +232,8 @@
 
   function renderPlayers() {
     const aiMode = S.settings.mode === 'ai';
-    const bottomColor = aiMode ? S.playerColor : 'w';
+    const lanMode = S.settings.mode === 'lan';
+    const bottomColor = (aiMode || lanMode) ? S.playerColor : 'w';
     const topColor = E.opposite(bottomColor);
     const levelName = LEVEL_NAMES[S.settings.level] || '';
 
@@ -214,6 +244,16 @@
       $('topAvatar').textContent = '🤖';
       $('topName').textContent = 'Компьютер';
       $('topSub').textContent = COLOR_NAMES[topColor] + ' · ' + levelName;
+    } else if (lanMode) {
+      const players = (NET.room && NET.room.players) || [];
+      const me = players.find((p) => p.id === NET.playerId);
+      const opponent = players.find((p) => p.id !== NET.playerId);
+      $('bottomAvatar').textContent = bottomColor === 'w' ? '♔' : '♚';
+      $('bottomName').textContent = (me && me.name) || NET.playerName || 'Вы';
+      $('bottomSub').textContent = COLOR_NAMES[bottomColor] + ' · по сети';
+      $('topAvatar').textContent = topColor === 'w' ? '♔' : '♚';
+      $('topName').textContent = (opponent && opponent.name) || 'Соперник';
+      $('topSub').textContent = COLOR_NAMES[topColor] + ' · по сети';
     } else {
       $('bottomAvatar').textContent = '♔';
       $('bottomName').textContent = 'Белые';
@@ -282,7 +322,7 @@
   function updateInfo() {
     $('modeInfo').textContent = MODE_NAMES[S.settings.mode];
     $('levelInfo').textContent = LEVEL_NAMES[S.settings.level] || '';
-    $('levelRow').classList.toggle('hidden', S.settings.mode === 'local');
+    $('levelRow').classList.toggle('hidden', S.settings.mode !== 'ai');
   }
 
   function renderAll() {
@@ -298,6 +338,7 @@
     const status = S.status;
     if (!status) return;
     const aiMode = S.settings.mode === 'ai';
+    const lanMode = S.settings.mode === 'lan';
     const levelName = LEVEL_NAMES[S.settings.level] || '';
 
     statusCard.classList.remove('check', 'over', 'thinking');
@@ -305,7 +346,10 @@
 
     if (status.over) {
       statusCard.classList.add('over');
-      if (status.type === 'checkmate') {
+      if (lanMode && NET.rematchPending) {
+        statusTitle.textContent = 'Ожидаем реванш…';
+        statusSub.textContent = 'Соперник ещё не проголосовал';
+      } else if (status.type === 'checkmate') {
         statusTitle.textContent = 'Мат!';
         statusSub.textContent = 'Партия завершена';
       } else {
@@ -329,6 +373,19 @@
             : (status.check ? 'Нужно уйти от шаха' : 'Выберите фигуру');
         } else {
           statusTitle.textContent = 'Ход компьютера';
+          statusSub.textContent = 'Пожалуйста, подождите';
+        }
+      } else if (lanMode) {
+        if (!NET.open) {
+          statusTitle.textContent = 'Подключение к серверу…';
+          statusSub.textContent = 'Ждём восстановления связи';
+        } else if (S.state.turn === S.playerColor) {
+          statusTitle.textContent = (status.check ? 'Шах! ' : '') + 'Ваш ход';
+          statusSub.textContent = S.selected
+            ? 'Выберите клетку для хода'
+            : (status.check ? 'Нужно уйти от шаха' : 'Выберите фигуру');
+        } else {
+          statusTitle.textContent = 'Ход соперника';
           statusSub.textContent = 'Пожалуйста, подождите';
         }
       } else {
@@ -399,6 +456,7 @@
 
   // ------------------------------------------------------------- партия
   function canUndo() {
+    if (S.settings.mode === 'lan') return false;
     if (!S.snapshots.length) return false;
     if (S.settings.mode === 'ai') {
       return S.snapshots.some((snap) => snap.mover === S.playerColor);
@@ -410,6 +468,8 @@
     if (!S.state || S.finished || S.promo) return false;
     if (S.settings.mode === 'ai') {
       if (S.thinking || S.state.turn !== S.playerColor) return false;
+    } else if (S.settings.mode === 'lan') {
+      if (!NET.open || NET.rematchPending || S.state.turn !== S.playerColor) return false;
     }
     return true;
   }
@@ -445,19 +505,23 @@
     }, 340);
   }
 
-  function performMove(move, byAI) {
+  function performMove(move, byAI, fromRemote) {
     if (!move) return;
+    const lanMode = S.settings.mode === 'lan';
     const mover = S.state.turn;
     const oldRect = pieceRect(move.from);
     const san = E.moveToSan(S.state, move);
 
-    S.snapshots.push({
-      state: E.cloneState(S.state),
-      sanMoves: S.sanMoves.slice(),
-      capturedBy: { w: S.capturedBy.w.slice(), b: S.capturedBy.b.slice() },
-      mover,
-      lastMove: S.lastMove ? { from: S.lastMove.from, to: S.lastMove.to } : null,
-    });
+    if (!lanMode) {
+      S.snapshots.push({
+        state: E.cloneState(S.state),
+        sanMoves: S.sanMoves.slice(),
+        capturedBy: { w: S.capturedBy.w.slice(), b: S.capturedBy.b.slice() },
+        mover,
+        lastMove: S.lastMove ? { from: S.lastMove.from, to: S.lastMove.to } : null,
+      });
+      if (S.snapshots.length > 80) S.snapshots.shift();
+    }
 
     if (move.captured) S.capturedBy[mover].push(move.captured);
 
@@ -481,6 +545,26 @@
     renderAll();
     animateMove(oldRect, move.to);
     updateTimer();
+
+    if (lanMode) {
+      if (!fromRemote) {
+        netSend({
+          type: 'move',
+          move: {
+            from: move.from,
+            to: move.to,
+            promotion: move.promotion || null,
+            san,
+          },
+        });
+        if (status.over) {
+          netSend({ type: 'game_over', winner: status.winner || null, reason: status.type });
+        }
+        saveLanGame();
+      }
+    } else {
+      saveOfflineGame();
+    }
 
     if (status.over) {
       playSound('end');
@@ -619,6 +703,7 @@
     renderAll();
     updateTimer();
     playSound('undo');
+    saveOfflineGame();
 
     if (S.settings.mode === 'ai' && S.state.turn !== S.playerColor) {
       scheduleAI();
@@ -628,20 +713,27 @@
   // ------------------------------------------------------------- новая партия
   function startNewGame(settings) {
     const chosen = Object.assign({ mode: 'ai', side: 'w', level: 'medium' }, settings);
+    const lanMode = chosen.mode === 'lan';
     const resolvedSide = chosen.side === 'random'
       ? (Math.random() < 0.5 ? 'w' : 'b')
       : chosen.side;
+
+    if (!lanMode && NET.room) detachNetSession();
 
     stopAI();
     S.resultToken++;
 
     S.settings = {
-      mode: chosen.mode === 'local' ? 'local' : 'ai',
+      mode: lanMode ? 'lan' : (chosen.mode === 'local' ? 'local' : 'ai'),
       side: (chosen.side === 'b' || chosen.side === 'random') ? chosen.side : 'w',
       level: LEVEL_NAMES[chosen.level] ? chosen.level : 'medium',
     };
-    S.playerColor = S.settings.mode === 'ai' ? resolvedSide : 'w';
-    S.flipped = S.settings.mode === 'ai' && S.playerColor === 'b';
+    S.playerColor = (S.settings.mode === 'ai' || lanMode) ? resolvedSide : 'w';
+    S.flipped = (S.settings.mode === 'ai' || lanMode) && S.playerColor === 'b';
+    if (lanMode) {
+      NET.lanGame = true;
+      NET.rematchPending = false;
+    }
 
     S.state = E.initialState();
     S.selected = null;
@@ -663,9 +755,917 @@
     S.legal = S.status.legalMoves;
     renderAll();
     updateTimer();
+    updateNetBadge();
+
+    if (lanMode) {
+      saveLanGame();
+    } else {
+      saveOfflineGame();
+    }
 
     if (S.settings.mode === 'ai' && S.state.turn !== S.playerColor) {
       scheduleAI();
+    }
+  }
+
+  // ------------------------------------------------------------- сохранение
+  function storeGet(kind, key) {
+    try {
+      return (kind === 'local' ? localStorage : sessionStorage).getItem(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function storeSet(kind, key, value) {
+    try {
+      (kind === 'local' ? localStorage : sessionStorage).setItem(key, value);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function storeRemove(kind, key) {
+    try {
+      (kind === 'local' ? localStorage : sessionStorage).removeItem(key);
+    } catch (_) { /* ignore */ }
+  }
+
+  function isLanMode() {
+    return S.settings.mode === 'lan';
+  }
+
+  function normalizeSavedState(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    if (!Array.isArray(raw.board) || raw.board.length !== 64) return null;
+    if (raw.turn !== 'w' && raw.turn !== 'b') return null;
+    const board = [];
+    for (const piece of raw.board) {
+      if (piece !== null && (typeof piece !== 'string' || piece.length !== 1)) return null;
+      board.push(piece);
+    }
+    const castling = raw.castling && typeof raw.castling === 'object' ? raw.castling : {};
+    const state = {
+      board,
+      turn: raw.turn,
+      castling: {
+        wK: Boolean(castling.wK), wQ: Boolean(castling.wQ),
+        bK: Boolean(castling.bK), bQ: Boolean(castling.bQ),
+      },
+      ep: Number.isInteger(raw.ep) && raw.ep >= 0 && raw.ep < 64 ? raw.ep : null,
+      halfmove: Number.isFinite(raw.halfmove) ? Math.max(0, Math.floor(raw.halfmove)) : 0,
+      fullmove: Number.isFinite(raw.fullmove) ? Math.max(1, Math.floor(raw.fullmove)) : 1,
+      history: Array.isArray(raw.history) ? raw.history.filter((h) => typeof h === 'string') : [],
+    };
+    try {
+      if (!state.history.length) state.history.push(E.positionKey(state));
+    } catch (_) { return null; }
+    return state;
+  }
+
+  function saveOfflineGame() {
+    if (isLanMode() || !S.state || !S.status) return;
+    if (S.settings.mode !== 'ai' && S.settings.mode !== 'local') return;
+    try {
+      const data = {
+        v: 1,
+        settings: {
+          mode: S.settings.mode,
+          side: S.settings.side,
+          level: S.settings.level,
+        },
+        playerColor: S.playerColor,
+        flipped: S.flipped,
+        state: S.state,
+        sanMoves: S.sanMoves.slice(-400),
+        capturedBy: { w: S.capturedBy.w.slice(), b: S.capturedBy.b.slice() },
+        snapshots: S.snapshots.slice(-40),
+        lastMove: S.lastMove ? { from: S.lastMove.from, to: S.lastMove.to } : null,
+        startedAt: S.startedAt,
+        endedAt: S.endedAt,
+        finished: S.finished,
+      };
+      storeSet('local', OFFLINE_SAVE_KEY, JSON.stringify(data));
+    } catch (_) { /* сохранение не должно ломать игру */ }
+  }
+
+  function loadOfflineGame() {
+    const raw = storeGet('local', OFFLINE_SAVE_KEY);
+    if (!raw) return false;
+    try {
+      const data = JSON.parse(raw);
+      if (!data || data.v !== 1 || !data.settings) return false;
+      const mode = data.settings.mode;
+      if (mode !== 'ai' && mode !== 'local') return false;
+      const state = normalizeSavedState(data.state);
+      if (!state) return false;
+      const status = E.getStatus(state);
+      if (!status) return false;
+
+      S.settings = {
+        mode,
+        side: (data.settings.side === 'b' || data.settings.side === 'random') ? data.settings.side : 'w',
+        level: LEVEL_NAMES[data.settings.level] ? data.settings.level : 'medium',
+      };
+      S.playerColor = mode === 'ai' && data.playerColor === 'b' ? 'b' : 'w';
+      S.flipped = mode === 'ai' && S.playerColor === 'b';
+      S.state = state;
+      S.sanMoves = Array.isArray(data.sanMoves) ? data.sanMoves.filter((m) => typeof m === 'string') : [];
+      S.capturedBy = {
+        w: Array.isArray(data.capturedBy && data.capturedBy.w) ? data.capturedBy.w.slice() : [],
+        b: Array.isArray(data.capturedBy && data.capturedBy.b) ? data.capturedBy.b.slice() : [],
+      };
+      S.snapshots = [];
+      if (Array.isArray(data.snapshots)) {
+        for (const snap of data.snapshots.slice(-60)) {
+          if (!snap || typeof snap !== 'object') continue;
+          const snapState = normalizeSavedState(snap.state);
+          if (!snapState) continue;
+          S.snapshots.push({
+            state: snapState,
+            sanMoves: Array.isArray(snap.sanMoves) ? snap.sanMoves.slice() : [],
+            capturedBy: {
+              w: Array.isArray(snap.capturedBy && snap.capturedBy.w) ? snap.capturedBy.w.slice() : [],
+              b: Array.isArray(snap.capturedBy && snap.capturedBy.b) ? snap.capturedBy.b.slice() : [],
+            },
+            mover: snap.mover === 'b' ? 'b' : 'w',
+            lastMove: snap.lastMove && Number.isInteger(snap.lastMove.from) && Number.isInteger(snap.lastMove.to)
+              ? { from: snap.lastMove.from, to: snap.lastMove.to } : null,
+          });
+        }
+      }
+      S.lastMove = data.lastMove && Number.isInteger(data.lastMove.from) && Number.isInteger(data.lastMove.to)
+        ? { from: data.lastMove.from, to: data.lastMove.to } : null;
+      S.startedAt = Number.isFinite(data.startedAt) && data.startedAt > 0
+        ? Math.min(data.startedAt, Date.now()) : Date.now();
+      S.endedAt = Number.isFinite(data.endedAt) ? data.endedAt : null;
+      S.finished = Boolean(data.finished && status.over);
+      if (S.finished && !S.endedAt) S.endedAt = Date.now();
+      S.selected = null;
+      S.promo = null;
+      S.thinking = false;
+      S.resultShown = false;
+      S.status = status;
+      S.legal = status.legalMoves;
+      promoEl.classList.add('hidden');
+      newModal.classList.add('hidden');
+      hideResult();
+      renderAll();
+      updateTimer();
+      updateNetBadge();
+      if (S.finished) {
+        setTimeout(() => {
+          if (S.finished && !isLanMode()) showResult();
+        }, 360);
+      } else if (S.settings.mode === 'ai' && S.state.turn !== S.playerColor) {
+        scheduleAI();
+      }
+      return true;
+    } catch (_) {
+      storeRemove('local', OFFLINE_SAVE_KEY);
+      return false;
+    }
+  }
+
+  function saveLanGame() {
+    if (!isLanMode() || !S.state || !NET.code || !NET.room) return;
+    try {
+      const data = {
+        v: 1,
+        code: NET.code,
+        gameId: Number.isFinite(NET.gameId) && NET.gameId ? NET.gameId : (NET.room.gameId || 0),
+        playerColor: S.playerColor,
+        flipped: S.flipped,
+        state: S.state,
+        sanMoves: S.sanMoves.slice(-400),
+        capturedBy: { w: S.capturedBy.w.slice(), b: S.capturedBy.b.slice() },
+        lastMove: S.lastMove ? { from: S.lastMove.from, to: S.lastMove.to } : null,
+        startedAt: S.startedAt,
+        endedAt: S.endedAt,
+        finished: S.finished,
+      };
+      storeSet('session', LAN_GAME_KEY, JSON.stringify(data));
+    } catch (_) { /* ignore */ }
+  }
+
+  function loadLanGame(room) {
+    if (!room || !room.code) return false;
+    const raw = storeGet('session', LAN_GAME_KEY);
+    if (!raw) return false;
+    try {
+      const data = JSON.parse(raw);
+      if (!data || data.v !== 1 || data.code !== room.code) return false;
+      if (Number(data.gameId || 0) !== Number(room.gameId || 0)) return false;
+      const me = (room.players || []).find((p) => p.id === NET.playerId);
+      const color = me && (me.color === 'b' || me.color === 'w') ? me.color : data.playerColor;
+      if (color !== 'w' && color !== 'b') return false;
+      if (data.playerColor && data.playerColor !== color) return false;
+      const state = normalizeSavedState(data.state);
+      if (!state) return false;
+      const status = E.getStatus(state);
+      if (!status) return false;
+      S.settings = { mode: 'lan', side: color, level: 'medium' };
+      S.playerColor = color;
+      S.flipped = color === 'b';
+      S.state = state;
+      S.sanMoves = Array.isArray(data.sanMoves) ? data.sanMoves.filter((m) => typeof m === 'string') : [];
+      S.capturedBy = {
+        w: Array.isArray(data.capturedBy && data.capturedBy.w) ? data.capturedBy.w.slice() : [],
+        b: Array.isArray(data.capturedBy && data.capturedBy.b) ? data.capturedBy.b.slice() : [],
+      };
+      S.snapshots = [];
+      S.lastMove = data.lastMove && Number.isInteger(data.lastMove.from) && Number.isInteger(data.lastMove.to)
+        ? { from: data.lastMove.from, to: data.lastMove.to } : null;
+      S.startedAt = Number.isFinite(data.startedAt) && data.startedAt > 0
+        ? Math.min(data.startedAt, Date.now()) : Date.now();
+      S.endedAt = Number.isFinite(data.endedAt) ? data.endedAt : null;
+      S.finished = Boolean(data.finished && status.over);
+      if (S.finished && !S.endedAt) S.endedAt = Date.now();
+      S.selected = null;
+      S.promo = null;
+      S.thinking = false;
+      S.resultShown = false;
+      S.status = status;
+      S.legal = status.legalMoves;
+      NET.lanGame = true;
+      NET.gameId = Number(room.gameId || 0);
+      NET.rematchPending = Boolean(me && (room.rematchVotes || []).includes(me.id));
+      promoEl.classList.add('hidden');
+      hideResult();
+      renderAll();
+      updateTimer();
+      updateNetBadge();
+      if (S.finished) {
+        setTimeout(() => {
+          if (S.finished && isLanMode() && NET.lanGame) showResult();
+        }, 300);
+      }
+      return true;
+    } catch (_) {
+      storeRemove('session', LAN_GAME_KEY);
+      return false;
+    }
+  }
+
+  // ------------------------------------------------------------- сеть
+  function netSetConn(kind, text) {
+    const box = $('lanConn');
+    const label = $('lanConnText');
+    if (box) {
+      box.classList.toggle('online', kind === 'online');
+      box.classList.toggle('offline', kind === 'offline');
+    }
+    if (label) label.textContent = text;
+  }
+
+  function showLanError(text) {
+    const el = $('lanError');
+    if (el) el.textContent = text || '';
+  }
+
+  function updateNetBadge() {
+    if (!lanBadge) return;
+    const active = Boolean(NET.room && NET.code);
+    lanBadge.classList.toggle('hidden', !active);
+    if (active) {
+      const mark = NET.lanGame ? (S.playerColor === 'w' ? '♔' : '♚') : '…';
+      lanBadge.textContent = '🌐 ' + NET.code + ' · ' + mark;
+    }
+    if (lanBtn) lanBtn.classList.toggle('hidden', active && NET.lanGame);
+  }
+
+  function storeLanSession() {
+    if (!NET.token || !NET.code) return;
+    storeSet('session', LAN_SESSION_KEY, JSON.stringify({ token: NET.token, code: NET.code }));
+  }
+
+  function clearLanSession() {
+    storeRemove('session', LAN_SESSION_KEY);
+  }
+
+  function clearLanGameSave() {
+    storeRemove('session', LAN_GAME_KEY);
+  }
+
+  function readLanSession() {
+    const raw = storeGet('session', LAN_SESSION_KEY);
+    if (!raw) return null;
+    try {
+      const data = JSON.parse(raw);
+      if (!data || typeof data.token !== 'string' || typeof data.code !== 'string') return null;
+      return { token: data.token, code: data.code };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function chessWsUrl() {
+    const basePath = location.pathname.replace(/[^/]*$/, '');
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return proto + '//' + location.host + basePath + 'ws';
+  }
+
+  function netSend(payload) {
+    if (!NET.ws || !NET.open || NET.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      NET.ws.send(JSON.stringify(payload));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function startNetPing() {
+    stopNetPing();
+    NET.pingTimer = setInterval(() => {
+      if (NET.open) netSend({ type: 'ping', t: performance.now() });
+    }, 6000);
+  }
+
+  function stopNetPing() {
+    if (NET.pingTimer) {
+      clearInterval(NET.pingTimer);
+      NET.pingTimer = null;
+    }
+  }
+
+  function scheduleNetReconnect() {
+    if (NET.reconnectTimer) return;
+    const delay = Math.min(1200 + NET.attempts * 500, 5000);
+    NET.attempts += 1;
+    NET.reconnectTimer = setTimeout(() => {
+      NET.reconnectTimer = null;
+      connectNet();
+    }, delay);
+  }
+
+  function connectNet() {
+    if (NET.open || NET.connecting) return;
+    if (typeof WebSocket === 'undefined') {
+      netSetConn('offline', 'Браузер не поддерживает WebSocket');
+      return;
+    }
+    NET.connecting = true;
+    NET.intentionalClose = false;
+    netSetConn('', 'Подключение к серверу…');
+    let ws;
+    try {
+      ws = new WebSocket(chessWsUrl());
+    } catch (_) {
+      NET.connecting = false;
+      netSetConn('offline', 'Нет связи с сервером');
+      if (!lanModal.classList.contains('hidden') || NET.room) scheduleNetReconnect();
+      return;
+    }
+    NET.ws = ws;
+    ws.onopen = () => {
+      if (NET.ws !== ws) return;
+      NET.connecting = false;
+      NET.open = true;
+      NET.attempts = 0;
+      netSetConn('online', 'Сервер онлайн');
+      if (NET.token && NET.code) netSend({ type: 'hello', token: NET.token, room: NET.code });
+      const queued = NET.queued;
+      NET.queued = null;
+      if (queued) {
+        try { queued(); } catch (_) { /* ignore */ }
+      } else if (!NET.code) {
+        netSend({ type: 'list' });
+      }
+      startNetPing();
+      updateLanUI();
+      if (isLanMode()) updateStatusUI();
+    };
+    ws.onmessage = (event) => {
+      if (NET.ws !== ws) return;
+      try {
+        const message = JSON.parse(event.data);
+        if (message && typeof message === 'object') handleNetMessage(message);
+      } catch (_) { /* ignore malformed */ }
+    };
+    ws.onclose = () => {
+      if (NET.ws !== ws) return;
+      NET.ws = null;
+      NET.open = false;
+      NET.connecting = false;
+      stopNetPing();
+      netSetConn('offline', 'Нет связи с сервером — переподключаемся…');
+      updateLanUI();
+      if (isLanMode()) updateStatusUI();
+      if (!NET.intentionalClose && (NET.room || !lanModal.classList.contains('hidden'))) {
+        scheduleNetReconnect();
+      }
+    };
+    ws.onerror = () => { /* onclose обработает переподключение */ };
+  }
+
+  function runNetAction(action) {
+    if (NET.open) {
+      action();
+    } else {
+      NET.queued = action;
+      connectNet();
+    }
+  }
+
+  function refreshNetRooms() {
+    runNetAction(() => netSend({ type: 'list' }));
+  }
+
+  function roomStatusLabel(room) {
+    if (room.phase === 'playing') return 'идёт партия';
+    if (room.phase === 'finished') return 'партия завершена';
+    if (room.players >= room.maxPlayers) return 'заполнена';
+    return 'ожидает игроков';
+  }
+
+  function renderLanRooms() {
+    const box = $('lanRooms');
+    if (!box) return;
+    const rooms = Array.isArray(NET.rooms) ? NET.rooms : [];
+    if (!rooms.length) {
+      const empty = document.createElement('div');
+      empty.className = 'lan-empty';
+      empty.textContent = 'Пока нет открытых комнат — создайте первую!';
+      box.replaceChildren(empty);
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const room of rooms) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'lan-room-item';
+      btn.disabled = !NET.open || !room.joinable || Boolean(NET.room);
+      btn.dataset.code = room.code;
+
+      const code = document.createElement('span');
+      code.className = 'lan-room-code';
+      code.textContent = room.code;
+      btn.appendChild(code);
+
+      const meta = document.createElement('span');
+      meta.className = 'lan-room-meta';
+      const strong = document.createElement('strong');
+      strong.textContent = room.name || 'Комната';
+      const sub = document.createElement('span');
+      sub.textContent = 'Игроков: ' + room.players + '/' + room.maxPlayers + ' · ' + roomStatusLabel(room);
+      meta.appendChild(strong);
+      meta.appendChild(sub);
+      btn.appendChild(meta);
+
+      const play = document.createElement('span');
+      play.className = 'lan-room-play';
+      play.textContent = room.joinable ? 'Войти →' : (room.phase === 'playing' ? 'Идёт игра' : 'Недоступна');
+      btn.appendChild(play);
+      btn.addEventListener('click', () => {
+        sfxClick();
+        netJoinRoom(room.code);
+      });
+      frag.appendChild(btn);
+    }
+    box.replaceChildren(frag);
+  }
+
+  function sfxClick() {
+    unlockAudio();
+    playSound('undo');
+  }
+
+  function renderLanLobby() {
+    if (!lanHome || !lanLobby) return;
+    const room = NET.room;
+    lanHome.classList.toggle('hidden', Boolean(room));
+    lanLobby.classList.toggle('hidden', !room);
+    const readyBtn = $('lanReadyBtn');
+    const startBtn = $('lanStartBtn');
+    const rematchBtn = $('lanRematchBtn');
+    if (!room) return;
+
+    $('lanCodeShow').textContent = room.code || '----';
+    $('lanRoomShow').textContent = (room.name || 'Комната') +
+      ' · Игроков: ' + (room.players ? room.players.length : 0) + '/' + (room.maxPlayers || 2);
+
+    const players = Array.isArray(room.players) ? room.players : [];
+    const me = players.find((p) => p.id === NET.playerId) || null;
+    const box = $('lanPlayers');
+    const frag = document.createDocumentFragment();
+    for (const player of players) {
+      const row = document.createElement('div');
+      row.className = 'lan-player' + (player.id === NET.playerId ? ' me' : '');
+      const avatar = document.createElement('span');
+      avatar.className = 'lan-player-avatar';
+      avatar.textContent = player.color === 'w' ? '♔' : (player.color === 'b' ? '♚' : '♟');
+      row.appendChild(avatar);
+      const info = document.createElement('span');
+      info.className = 'lan-player-info';
+      const strong = document.createElement('strong');
+      strong.textContent = player.name + (player.id === NET.playerId ? ' (вы)' : '');
+      const sub = document.createElement('span');
+      sub.textContent = player.color
+        ? (COLOR_NAMES[player.color] || player.color)
+        : 'цвет определится при старте';
+      info.appendChild(strong);
+      info.appendChild(sub);
+      row.appendChild(info);
+      const tags = document.createElement('span');
+      tags.className = 'lan-player-tags';
+      if (player.host) {
+        const t = document.createElement('span'); t.className = 'lan-tag'; t.textContent = 'хозяин'; tags.appendChild(t);
+      }
+      if (!player.connected) {
+        const t = document.createElement('span'); t.className = 'lan-tag offline'; t.textContent = 'нет связи'; tags.appendChild(t);
+      } else if (room.phase === 'lobby') {
+        const t = document.createElement('span');
+        t.className = 'lan-tag ' + (player.ready ? 'ready' : 'wait');
+        t.textContent = player.ready ? 'готов' : 'не готов';
+        tags.appendChild(t);
+      }
+      row.appendChild(tags);
+      frag.appendChild(row);
+    }
+    if (!players.length) {
+      const empty = document.createElement('div');
+      empty.className = 'lan-empty';
+      empty.textContent = 'В комнате пока никого нет.';
+      frag.appendChild(empty);
+    }
+    box.replaceChildren(frag);
+
+    const allReady = players.length === 2 && players.every((p) => p.ready && p.connected);
+    const ready = Boolean(me && me.ready);
+    readyBtn.hidden = room.phase !== 'lobby';
+    readyBtn.textContent = ready ? 'Отменить готовность' : 'Готов';
+    readyBtn.classList.toggle('accent', !ready);
+    readyBtn.disabled = !NET.open || room.phase !== 'lobby';
+
+    startBtn.hidden = !(me && me.host && room.phase === 'lobby');
+    startBtn.disabled = !NET.open || !allReady || players.length < 2;
+
+    const voted = Boolean(me && (room.rematchVotes || []).includes(me.id));
+    rematchBtn.hidden = room.phase !== 'finished';
+    rematchBtn.disabled = !NET.open || players.length < 2 || voted;
+    rematchBtn.textContent = voted ? 'Ждём соперника…' : 'Реванш';
+
+    const note = $('lanNote');
+    if (room.phase === 'lobby') {
+      if (players.length < 2) {
+        note.textContent = 'Ожидаем второго игрока. Поделитесь кодом ' + room.code +
+          ' или скопируйте ссылку-приглашение.';
+      } else if (!allReady) {
+        note.textContent = 'Оба игрока должны нажать «Готов», после чего хозяин комнаты начнёт партию.';
+      } else if (me && me.host) {
+        note.textContent = 'Все готовы — нажмите «Начать партию».';
+      } else {
+        note.textContent = 'Все готовы — хозяин комнаты начинает партию.';
+      }
+    } else if (room.phase === 'playing') {
+      if (isLanMode() && NET.lanGame && NET.gameId === room.gameId) {
+        note.textContent = 'Партия идёт. Ваш цвет: ' + (COLOR_NAMES[S.playerColor] || '') + '.';
+      } else {
+        note.textContent = 'Партия уже идёт. Дождитесь её окончания или выйдите из комнаты, чтобы освободить место.';
+      }
+    } else if (room.phase === 'finished') {
+      if (voted) note.textContent = 'Вы проголосовали за реванш. Ждём соперника…';
+      else note.textContent = 'Партия завершена. Нажмите «Реванш», чтобы сыграть ещё раз (цвета поменяются).';
+    } else {
+      note.textContent = '';
+    }
+  }
+
+  function updateLanUI() {
+    const createBtn = $('lanCreateBtn');
+    const joinBtn = $('lanJoinBtn');
+    const refreshBtn = $('lanRefreshBtn');
+    if (createBtn) createBtn.disabled = !NET.open;
+    if (joinBtn) joinBtn.disabled = !NET.open;
+    if (refreshBtn) refreshBtn.disabled = !NET.open;
+    renderLanRooms();
+    renderLanLobby();
+    updateNetBadge();
+  }
+
+  function openLanModal() {
+    if (!lanModal) return;
+    lanModal.classList.remove('hidden');
+    lanModal.setAttribute('aria-hidden', 'false');
+    showLanError('');
+    const nameInput = $('lanName');
+    if (nameInput && !nameInput.value) {
+      nameInput.value = NET.playerName || storeGet('local', NET_NAME_KEY) || '';
+    }
+    updateLanUI();
+    if (!NET.open) connectNet();
+    else refreshNetRooms();
+    if (!NET.room) {
+      setTimeout(() => {
+        if (!lanModal.classList.contains('hidden') && !NET.room && nameInput) {
+          nameInput.focus({ preventScroll: true });
+        }
+      }, 0);
+    }
+  }
+
+  function closeLanModal() {
+    if (!lanModal) return;
+    lanModal.classList.add('hidden');
+    lanModal.setAttribute('aria-hidden', 'true');
+  }
+
+  function rememberNetName() {
+    const el = $('lanName');
+    const name = ((el && el.value) || NET.playerName || 'Игрок').trim().slice(0, 24) || 'Игрок';
+    NET.playerName = name;
+    if (el) el.value = name;
+    storeSet('local', NET_NAME_KEY, name);
+    return name;
+  }
+
+  function netCreateRoom() {
+    showLanError('');
+    if (!NET.open) {
+      showLanError('Подключение к серверу… Попробуйте ещё раз через секунду.');
+      connectNet();
+      return;
+    }
+    sfxClick();
+    const name = rememberNetName();
+    const roomNameInput = $('lanRoomName');
+    const roomName = ((roomNameInput && roomNameInput.value) || '').trim().slice(0, 24);
+    netSend({ type: 'create', name, roomName });
+  }
+
+  function netJoinRoom(rawCode) {
+    showLanError('');
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (code.length !== 4) {
+      showLanError('Код комнаты состоит из 4 символов.');
+      return;
+    }
+    if (!NET.open) {
+      showLanError('Подключение к серверу… Попробуйте ещё раз через секунду.');
+      connectNet();
+      return;
+    }
+    sfxClick();
+    const name = rememberNetName();
+    netSend({ type: 'join', code, name });
+  }
+
+  function detachNetSession() {
+    if (NET.room && NET.open) netSend({ type: 'leave' });
+    NET.room = null;
+    NET.code = null;
+    NET.token = null;
+    NET.playerId = null;
+    NET.lanGame = false;
+    NET.rematchPending = false;
+    NET.gameId = 0;
+    clearLanSession();
+    clearLanGameSave();
+    updateNetBadge();
+    updateLanUI();
+  }
+
+  function leaveLanRoom(openHome) {
+    const wasLan = isLanMode() || NET.lanGame;
+    if (NET.room && NET.open) netSend({ type: 'leave' });
+    NET.room = null;
+    NET.code = null;
+    NET.token = null;
+    NET.playerId = null;
+    NET.lanGame = false;
+    NET.rematchPending = false;
+    NET.gameId = 0;
+    clearLanSession();
+    clearLanGameSave();
+    showLanError('');
+    if (wasLan) {
+      startNewGame({ mode: 'ai', side: 'w', level: 'medium' });
+    }
+    updateNetBadge();
+    updateLanUI();
+    if (openHome) openLanModal();
+  }
+
+  function netToggleReady() {
+    if (!NET.room || NET.room.phase !== 'lobby' || !NET.open) return;
+    const me = (NET.room.players || []).find((p) => p.id === NET.playerId);
+    sfxClick();
+    netSend({ type: 'ready', ready: !(me && me.ready) });
+  }
+
+  function netStartGame() {
+    if (!NET.open || !NET.room) return;
+    sfxClick();
+    showLanError('');
+    netSend({ type: 'start' });
+  }
+
+  function netVoteRematch() {
+    if (!NET.open || !NET.room) {
+      showLanError('Нет связи с сервером.');
+      return;
+    }
+    sfxClick();
+    netSend({ type: 'rematch' });
+    NET.rematchPending = true;
+    hideResult();
+    updateStatusUI();
+    updateLanUI();
+  }
+
+  function copyLanInvite() {
+    if (!NET.code) return;
+    const url = location.origin + location.pathname + '?room=' + encodeURIComponent(NET.code);
+    const done = () => {
+      const btn = $('lanCopyBtn');
+      if (!btn) return;
+      btn.textContent = 'Ссылка скопирована';
+      setTimeout(() => { if (btn) btn.textContent = 'Скопировать ссылку'; }, 1600);
+    };
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        done();
+      } catch (_) {
+        showLanError('Ссылка: ' + url);
+      }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(done, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function onNetJoined(message) {
+    const room = message.room;
+    if (!room || !message.code) return;
+    NET.room = room;
+    NET.code = message.code;
+    NET.token = message.token;
+    NET.playerId = message.playerId;
+    const me = (room.players || []).find((p) => p.id === message.playerId);
+    if (me && me.name) {
+      NET.playerName = me.name;
+      const nameInput = $('lanName');
+      if (nameInput) nameInput.value = me.name;
+    }
+    storeLanSession();
+    if (room.phase === 'playing') {
+      if (isLanMode() && NET.lanGame && S.state && Number(room.gameId) === Number(NET.gameId)) {
+        NET.rematchPending = false;
+        updateLanUI();
+        return;
+      }
+      if (loadLanGame(room)) {
+        closeLanModal();
+        updateLanUI();
+        return;
+      }
+      NET.lanGame = false;
+      updateLanUI();
+      showLanError('Партия уже идёт. Дождитесь окончания или выйдите из комнаты.');
+      return;
+    }
+    if (room.phase === 'finished') {
+      if (isLanMode() && NET.lanGame && S.finished && Number(room.gameId) === Number(NET.gameId)) {
+        updateLanUI();
+        return;
+      }
+      if (loadLanGame(room)) {
+        updateLanUI();
+        return;
+      }
+    }
+    NET.lanGame = false;
+    NET.rematchPending = false;
+    updateLanUI();
+  }
+
+  function onNetRoom(room) {
+    if (!room) return;
+    const prev = NET.room;
+    if (room.code === NET.code || NET.code === null) {
+      NET.room = room;
+    } else {
+      return;
+    }
+    if (prev && prev.phase === 'playing' && room.phase === 'lobby' &&
+        (NET.lanGame || isLanMode())) {
+      NET.lanGame = false;
+      NET.rematchPending = false;
+      clearLanGameSave();
+      startNewGame({ mode: 'ai', side: 'w', level: 'medium' });
+      updateLanUI();
+      openLanModal();
+      showLanError('Соперник покинул комнату — партия остановлена.');
+      return;
+    }
+    const me = (room.players || []).find((p) => p.id === NET.playerId);
+    if (room.phase === 'finished') {
+      NET.rematchPending = Boolean(me && (room.rematchVotes || []).includes(me.id));
+    } else if (NET.lanGame) {
+      NET.rematchPending = false;
+    }
+    if (room.code === NET.code && isLanMode() && NET.lanGame) {
+      renderPlayers();
+      if (S.finished) updateStatusUI();
+    }
+    updateLanUI();
+  }
+
+  function onNetGameStart(message) {
+    if (!message || !Array.isArray(message.players)) return;
+    const me = message.players.find((p) => p.id === NET.playerId) ||
+      message.players.find((p) => p.name === NET.playerName);
+    const color = me && me.color === 'b' ? 'b' : 'w';
+    NET.gameId = Number(message.gameId || 0);
+    NET.rematchPending = false;
+    if (NET.room) {
+      NET.room.phase = 'playing';
+      NET.room.gameId = NET.gameId;
+    }
+    startNewGame({ mode: 'lan', side: color, level: 'medium' });
+    saveLanGame();
+    closeLanModal();
+    updateLanUI();
+  }
+
+  function onNetMove(message) {
+    if (!isLanMode() || !S.state || !S.status || S.finished) return;
+    const move = message && message.move;
+    if (!move || !Number.isInteger(move.from) || !Number.isInteger(move.to)) return;
+    const wantedPromo = move.promotion ? String(move.promotion).toUpperCase() : null;
+    const candidates = S.legal.filter((m) => {
+      if (m.from !== move.from || m.to !== move.to) return false;
+      const promo = m.promotion ? String(m.promotion).toUpperCase() : null;
+      return promo === wantedPromo;
+    });
+    if (!candidates.length) {
+      showLanError('Получен невозможный ход. Возможно, позиции разошлись.');
+      return;
+    }
+    performMove(candidates[0], 'remote', true);
+  }
+
+  function handleNetMessage(message) {
+    switch (message.type) {
+      case 'rooms':
+        NET.rooms = Array.isArray(message.rooms) ? message.rooms : [];
+        renderLanRooms();
+        break;
+      case 'hello_ok':
+        NET.rooms = Array.isArray(message.rooms) ? message.rooms : [];
+        if (!NET.room && NET.code && NET.token) {
+          NET.code = null;
+          NET.token = null;
+          clearLanSession();
+        }
+        renderLanRooms();
+        break;
+      case 'joined':
+        onNetJoined(message);
+        break;
+      case 'room':
+        onNetRoom(message.room);
+        break;
+      case 'game_start':
+        onNetGameStart(message);
+        break;
+      case 'move':
+        onNetMove(message);
+        break;
+      case 'left':
+        NET.room = null;
+        NET.code = null;
+        NET.token = null;
+        NET.playerId = null;
+        NET.lanGame = false;
+        NET.rematchPending = false;
+        NET.gameId = 0;
+        clearLanSession();
+        clearLanGameSave();
+        if (isLanMode()) startNewGame({ mode: 'ai', side: 'w', level: 'medium' });
+        updateNetBadge();
+        updateLanUI();
+        break;
+      case 'error':
+        showLanError(message.message || 'Неизвестная ошибка сервера.');
+        if (isLanMode() && !NET.room) updateStatusUI();
+        break;
+      case 'pong':
+        break;
+      default:
+        break;
     }
   }
 
@@ -683,6 +1683,7 @@
 
     const status = S.status;
     const aiMode = S.settings.mode === 'ai';
+    const lanMode = S.settings.mode === 'lan';
     let title = 'Партия завершена';
     let text = '';
     let eyebrow = 'Партия завершена';
@@ -697,6 +1698,13 @@
         text = win
           ? 'Отличная партия — король соперника не спасся.'
           : 'В этот раз сильнее оказался компьютер. Попробуйте взять реванш!';
+        icon = win ? '♛' : '♚';
+      } else if (lanMode) {
+        const win = status.winner === S.playerColor;
+        title = win ? 'Мат! Вы победили' : 'Мат! Победил соперник';
+        text = win
+          ? 'Отличная партия по сети — король соперника не спасся.'
+          : 'В этот раз сильнее оказался соперник. Возьмите реванш!';
         icon = win ? '♛' : '♚';
       } else {
         const sideName = status.winner === 'w' ? 'белые' : 'чёрные';
@@ -734,7 +1742,10 @@
     $('resultIcon').textContent = icon;
     $('resultStats').textContent =
       'Ходов: ' + Math.ceil(S.sanMoves.length / 2) +
-      ' · Время: ' + formatTime((S.endedAt || Date.now()) - S.startedAt);
+      ' · Время: ' + formatTime((S.endedAt || Date.now()) - S.startedAt) +
+      (lanMode && NET.code ? ' · Комната ' + NET.code : '');
+    $('rematchBtn').textContent = lanMode ? 'Реванш по сети' : 'Реванш';
+    $('settingsBtn').textContent = lanMode ? 'Выйти из комнаты' : 'Настройки';
 
     resultModal.classList.remove('hidden');
     resultModal.setAttribute('aria-hidden', 'false');
@@ -815,16 +1826,94 @@
     });
 
     $('rematchBtn').addEventListener('click', () => {
+      if (isLanMode()) {
+        netVoteRematch();
+        return;
+      }
       hideResult();
       startNewGame(S.settings);
     });
     $('settingsBtn').addEventListener('click', () => {
+      if (isLanMode()) {
+        hideResult();
+        leaveLanRoom(false);
+        openNewModal();
+        return;
+      }
       hideResult();
       openNewModal();
     });
     $('closeResultBtn').addEventListener('click', hideResult);
     resultModal.addEventListener('click', (event) => {
       if (event.target === resultModal) hideResult();
+    });
+
+    // ------------------------------ сеть
+    if (lanBtn) lanBtn.addEventListener('click', openLanModal);
+    if (lanBadge) lanBadge.addEventListener('click', openLanModal);
+    if (lanClose) lanClose.addEventListener('click', closeLanModal);
+    if (lanModal) {
+      lanModal.addEventListener('click', (event) => {
+        if (event.target === lanModal) closeLanModal();
+      });
+    }
+    const lanNameInput = $('lanName');
+    if (lanNameInput) {
+      lanNameInput.addEventListener('input', () => showLanError(''));
+      lanNameInput.addEventListener('change', () => {
+        const value = lanNameInput.value.trim().slice(0, 24);
+        if (value) {
+          NET.playerName = value;
+          storeSet('local', NET_NAME_KEY, value);
+        }
+      });
+    }
+    const lanCodeInput = $('lanCodeInput');
+    if (lanCodeInput) {
+      lanCodeInput.addEventListener('input', () => {
+        lanCodeInput.value = lanCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+        showLanError('');
+      });
+      lanCodeInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          netJoinRoom(lanCodeInput.value);
+        }
+      });
+    }
+    const lanRoomNameInput = $('lanRoomName');
+    if (lanRoomNameInput) {
+      lanRoomNameInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          netCreateRoom();
+        }
+      });
+    }
+    $('lanCreateBtn').addEventListener('click', netCreateRoom);
+    $('lanJoinBtn').addEventListener('click', () => {
+      netJoinRoom(lanCodeInput ? lanCodeInput.value : '');
+    });
+    $('lanRefreshBtn').addEventListener('click', () => {
+      showLanError('');
+      if (NET.open) refreshNetRooms();
+      else connectNet();
+    });
+    $('lanCopyBtn').addEventListener('click', copyLanInvite);
+    $('lanReadyBtn').addEventListener('click', netToggleReady);
+    $('lanStartBtn').addEventListener('click', netStartGame);
+    $('lanRematchBtn').addEventListener('click', netVoteRematch);
+    $('lanLeaveBtn').addEventListener('click', () => leaveLanRoom(true));
+
+    window.addEventListener('pagehide', () => {
+      if (isLanMode()) saveLanGame();
+      else saveOfflineGame();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        if (isLanMode()) saveLanGame();
+        else saveOfflineGame();
+      }
     });
 
     window.addEventListener('pointerdown', unlockAudio, { once: true });
@@ -834,7 +1923,9 @@
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key === 'escape') {
-        if (!newModal.classList.contains('hidden')) {
+        if (lanModal && !lanModal.classList.contains('hidden')) {
+          closeLanModal();
+        } else if (!newModal.classList.contains('hidden')) {
           closeNewModal();
         } else if (!resultModal.classList.contains('hidden')) {
           hideResult();
@@ -868,17 +1959,50 @@
   function init() {
     bindEvents();
     updateSoundButton();
-    startNewGame(S.settings);
+    NET.playerName = storeGet('local', NET_NAME_KEY) || '';
+    const nameInput = $('lanName');
+    if (nameInput) nameInput.value = NET.playerName || 'Игрок';
+    const params = new URLSearchParams(location.search);
+    const roomParam = ((params.get('room') || params.get('code') || '') + '')
+      .trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    const codeInput = $('lanCodeInput');
+    if (codeInput && roomParam) codeInput.value = roomParam;
+
+    const restored = loadOfflineGame();
+    if (!restored) startNewGame(S.settings);
+    updateLanUI();
     setInterval(updateTimer, 250);
+
+    const session = readLanSession();
+    if (session) {
+      NET.token = session.token;
+      NET.code = session.code;
+      connectNet();
+    }
+    if (roomParam) openLanModal();
 
     // Небольшой API для проверок в браузере (не влияет на игру).
     window.chessApp = {
       startNewGame,
       undo,
+      openLanModal,
+      closeLanModal,
       getState: () => (S.state ? E.cloneState(S.state) : null),
       getStatus: () => S.status,
       getSettings: () => Object.assign({}, S.settings),
       isThinking: () => S.thinking,
+      getNet: () => ({
+        open: NET.open,
+        connecting: NET.connecting,
+        code: NET.code,
+        room: NET.room ? JSON.parse(JSON.stringify(NET.room)) : null,
+        playerId: NET.playerId,
+        playerName: NET.playerName,
+        lanGame: NET.lanGame,
+        gameId: NET.gameId,
+        rematchPending: NET.rematchPending,
+        rooms: NET.rooms.slice(),
+      }),
     };
   }
 

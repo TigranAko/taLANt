@@ -20,11 +20,18 @@
         <span class="brand-name">Морской бой</span>
       </div>
       <div class="topbar-actions">
+        <span class="room-chip" id="topbar-room" hidden title="Ваша комната">
+          <span class="room-chip-label">Комната</span>
+          <strong id="topbar-room-code"></strong>
+        </span>
         <span class="net-status" id="net-status" role="status" aria-live="polite">
           <span class="net-dot" aria-hidden="true"></span>
           <span id="net-text">В сети</span>
         </span>
         <button class="icon-btn" id="sound-toggle" type="button" aria-label="Выключить звук" title="Звук"></button>
+        <a class="icon-btn portal-link" id="portal-link" href="/" aria-label="На портал — главная страница игр" title="На портал">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10.5V20h11v-9.5"/><path d="M10 20v-5.5h4V20"/></svg>
+        </a>
         <button class="btn btn-small btn-ghost" id="btn-leave" type="button">Выйти</button>
       </div>
     </div>
@@ -93,18 +100,53 @@
         </div>
 
         <div class="entry-side">
-          <form class="entry-card" id="join-form" autocomplete="off" novalidate>
+          <div class="entry-card" id="entry-card">
             <div class="entry-card-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.1"/><path d="M12 7.1V21M5 11h14M4 14.5a8 8 0 0 0 16 0"/></svg>
             </div>
-            <h2>Занять место</h2>
-            <p class="entry-card-text">Введите имя — соперник увидит его во время боя.</p>
+            <h2>Создать комнату или войти</h2>
+            <p class="entry-card-text">Введите имя — соперник увидит его во время боя. Создайте комнату с кодом или присоединитесь к открытой.</p>
             <label class="field-label" for="name-input">Ваше имя</label>
-            <input class="text-input" id="name-input" name="name" type="text" maxlength="20" placeholder="Например, Анна" autocomplete="nickname" autocapitalize="words" enterkeyhint="go" required>
-            <button class="btn btn-primary btn-wide" id="btn-join" type="submit"><span id="btn-join-text">Играть</span></button>
+            <input class="text-input" id="name-input" name="name" type="text" maxlength="20" placeholder="Например, Анна" autocomplete="nickname" autocapitalize="words" enterkeyhint="next" required>
+
+            <form class="entry-block" id="create-form" autocomplete="off" novalidate>
+              <label class="field-label" for="room-name-input">Название комнаты <span class="field-optional">необязательно</span></label>
+              <input class="text-input" id="room-name-input" name="roomName" type="text" maxlength="32" placeholder="Например, Бой в пятницу" autocomplete="off" enterkeyhint="go">
+              <button class="btn btn-primary btn-wide" id="btn-create" type="submit"><span id="btn-create-text">Создать комнату</span></button>
+            </form>
+
+            <div class="entry-divider" aria-hidden="true"><span>или</span></div>
+
+            <form class="entry-block" id="join-code-form" autocomplete="off" novalidate>
+              <label class="field-label" for="code-input">Код комнаты</label>
+              <div class="code-row">
+                <input class="text-input code-input" id="code-input" name="code" type="text" maxlength="4" placeholder="ABCD" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+                <button class="btn btn-ghost" id="btn-join-code" type="submit">Войти по коду</button>
+              </div>
+            </form>
+
+            <form class="entry-block entry-quick" id="join-form" autocomplete="off" novalidate>
+              <button class="btn btn-ghost btn-wide" id="btn-join" type="submit"><span id="btn-join-text">Быстрый подбор без кода</span></button>
+            </form>
+
             <p class="form-msg" id="entry-message" role="alert" hidden></p>
-            <p class="entry-small">Стол рассчитан на двух игроков. Если второй ещё не подключился, вы увидите адрес, который нужно открыть на его устройстве.</p>
-          </form>
+            <p class="entry-small">Комната рассчитана на двух игроков. После входа вы увидите её код и адрес-приглашение, а расстановка начнётся автоматически, когда подключится второй игрок.</p>
+          </div>
+
+          <div class="rooms-card" aria-label="Открытые комнаты">
+            <div class="rooms-head">
+              <div>
+                <h2>Открытые комнаты</h2>
+                <p class="rooms-sub">Нажмите на комнату, чтобы войти по её коду</p>
+              </div>
+              <button class="btn btn-ghost btn-small" id="btn-refresh-rooms" type="button">Обновить</button>
+            </div>
+            <div class="rooms-list" id="rooms-list" aria-live="polite">
+              <p class="rooms-empty">Загружаем комнаты…</p>
+            </div>
+            <p class="rooms-status" id="rooms-status" hidden></p>
+          </div>
+
           <div class="rules-strip" aria-label="Как играть">
             <div class="rule-step"><span>1</span><p>Расставьте корабли и нажмите «Готов к бою».</p></div>
             <div class="rule-step"><span>2</span><p>Попадание даёт ещё один выстрел, промах передаёт ход.</p></div>
@@ -121,9 +163,10 @@
           <span class="radar-ring r1"></span><span class="radar-ring r2"></span><span class="radar-ring r3"></span>
           <span class="radar-sweep"></span><span class="radar-blip b1"></span><span class="radar-blip b2"></span>
         </div>
-        <p class="eyebrow">Вы в игре</p>
+        <p class="eyebrow">Лобби комнаты</p>
         <h1>Ждём второго игрока</h1>
-        <p class="waiting-lead">Вы вошли как <strong id="waiting-name">Игрок</strong>. Передайте другу адрес ниже — он должен открыть его в браузере на устройстве в той же сети.</p>
+        <p class="waiting-room-name" id="waiting-room-name"></p>
+        <p class="waiting-lead">Вы вошли как <strong id="waiting-name">Игрок</strong>. Передайте другу код комнаты или адрес ниже — он должен открыть его в браузере на устройстве в той же сети.</p>
         <div class="share-box">
           <code class="share-url" id="share-url">…</code>
           <button class="btn btn-primary btn-small" id="btn-copy-url" type="button">Скопировать</button>
@@ -131,10 +174,12 @@
         <p class="waiting-code" id="waiting-code" hidden></p>
         <p class="share-hint" id="share-hint"></p>
         <p class="share-alts" id="share-alts" hidden></p>
+        <div class="lobby-players" id="waiting-players" aria-label="Игроки в комнате"></div>
+        <p class="lobby-status" id="waiting-status"></p>
         <ol class="waiting-steps">
           <li><span>1</span>Подключите второе устройство к той же Wi‑Fi или локальной сети.</li>
-          <li><span>2</span>Откройте адрес в браузере — устанавливать ничего не нужно.</li>
-          <li><span>3</span>Введите имя и расставляйте корабли.</li>
+          <li><span>2</span>Откройте адрес или введите код комнаты — устанавливать ничего не нужно.</li>
+          <li><span>3</span>Второй игрок вводит имя, после чего у обоих автоматически начнётся расстановка.</li>
         </ol>
         <div class="waiting-fleet" aria-label="Состав флота">
           <span>Флот каждого игрока:</span>
@@ -150,6 +195,7 @@
         <div>
           <p class="eyebrow">Шаг 1 из 2 · Расстановка</p>
           <h1>Расставьте флот</h1>
+          <p class="room-caption" id="placement-room" hidden></p>
         </div>
         <div class="opponent-pill" id="placement-opponent-wrap">
           <span class="pulse-dot" aria-hidden="true"></span>
@@ -235,12 +281,13 @@
       <h2 class="result-title" id="result-title"></h2>
       <p class="result-text" id="result-text"></p>
       <p class="result-reason" id="result-reason" hidden></p>
+      <p class="result-room" id="result-room" hidden></p>
       <div class="result-actions">
         <button class="btn btn-primary btn-wide" id="btn-rematch" type="button">Реванш</button>
         <button class="btn btn-ghost btn-wide" id="btn-new-opponent" type="button">Играть с другим</button>
       </div>
       <p class="rematch-hint" id="rematch-hint"></p>
-      <button class="link-btn" id="btn-result-leave" type="button">Выйти из игры</button>
+      <button class="link-btn" id="btn-result-leave" type="button">Выйти из комнаты</button>
     </div>
   </div>
 

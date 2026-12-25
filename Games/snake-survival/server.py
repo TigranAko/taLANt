@@ -1145,6 +1145,20 @@ class Hub:
         name = "".join(ch for ch in raw if ch.isprintable()).strip()
         return name[:MAX_NAME] or "Игрок"
 
+    def _account_name(self, message: dict[str, Any]) -> str | None:
+        """Имя из JWT аккаунта, если клиент прислал действующий токен."""
+        token = message.get("authToken") or message.get("accountToken")
+        verifier = getattr(self, "verify_account_token", None)
+        if not isinstance(token, str) or not token or not callable(verifier):
+            return None
+        try:
+            user = verifier(token)
+        except Exception:  # noqa: BLE001
+            return None
+        if isinstance(user, dict) and isinstance(user.get("username"), str):
+            return self._clean_name(user["username"])
+        return None
+
     async def handle_message(
         self, conn: WebSocketConnection, text: str
     ) -> None:
@@ -1262,7 +1276,7 @@ class Hub:
         )
         self.rooms[code] = room
         player, error = room.add_player(
-            token, self._clean_name(message.get("name")), conn
+            token, self._account_name(message) or self._clean_name(message.get("name")), conn
         )
         if error is not None or player is None:
             self.delete_room(code)
@@ -1302,7 +1316,7 @@ class Hub:
             return
         self.leave_current_room(conn, intentional=True)
         player, error = room.add_player(
-            token, self._clean_name(message.get("name")), conn
+            token, self._account_name(message) or self._clean_name(message.get("name")), conn
         )
         if error is not None or player is None:
             self._send_error(conn, error or "Не удалось войти в комнату.")

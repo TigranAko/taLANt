@@ -6,7 +6,7 @@
     python3 server.py --port 8080
 
 Один процесс и один порт: на главной странице выбирается игра, а каждая игра
-живёт по своему адресу (/snake/, /tanki/, /sea-battle/ и одиночные игры).
+живёт по своему адресу (/snake/, /tanki/, /sea-battle/, /chess/ и одиночные игры).
 Интернет и сторонние пакеты не нужны — только стандартная библиотека Python.
 """
 
@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from auth import Accounts, AuthError
+
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
 
@@ -32,11 +34,13 @@ GAMES = {
     "snake": HERE / "snake-survival",
     "tanki": HERE / "tanki",
     "sea-battle": HERE / "sea-battle",
+    "chess": HERE / "chess",
 }
 GAME_TITLES = {
     "snake": "Змейка: выживание",
     "tanki": "Танчики",
     "sea-battle": "Морской бой",
+    "chess": "Шахматы по локальной сети",
 }
 
 # Одиночные игры не требуют комнат и сети: это обычные статические сайты,
@@ -56,11 +60,6 @@ SOLO_GAMES = {
         "title": "Subway Runner",
         "dir": HERE / "subway-runner",
         "description": "Бесконечный раннер",
-    },
-    "chess": {
-        "title": "Шахматы",
-        "dir": HERE / "chess",
-        "description": "Шахматы с компьютером или вдвоём",
     },
 }
 SUBWAY_RECORD = HERE / "subway-runner" / "record.json"
@@ -108,6 +107,8 @@ def load_game(name: str) -> Any:
     folder = GAMES[name]
     if name == "sea-battle":
         return load_module("lan_sea_battle_server", folder / "server.py")
+    if name == "chess":
+        return load_module("lan_chess_server", folder / "server.py")
     if name == "snake":
         simulation = load_module(
             "lan_snake_simulation", folder / "simulation.py"
@@ -278,12 +279,14 @@ async def pump(reader: asyncio.StreamReader, target: asyncio.StreamReader) -> No
 
 class Gateway:
     MAX_BODY = 64 * 1024
+    MAX_AUTH_BODY = 128 * 1024
 
-    def __init__(self) -> None:
+    def __init__(self, data_dir: Path | str | None = None) -> None:
         self.hubs: dict[str, Any] = {}
         self.modules: dict[str, Any] = {}
         self.sea_app: Any = None
         self.record_path: Path = SUBWAY_RECORD
+        self.accounts = Accounts(data_dir=data_dir)
 
     def load(self) -> None:
         for name in GAMES:
@@ -291,9 +294,11 @@ class Gateway:
             self.modules[name] = module
             if name == "sea-battle":
                 self.sea_app = module.SeaApp()
+                self.sea_app.verify_account_token = self.accounts.user_from_token
                 log(f"Игра «{GAME_TITLES[name]}» подключена на /{name}/")
                 continue
             hub = module.Hub(base_path=f"/{name}")
+            hub.verify_account_token = self.accounts.user_from_token
             hub.start()
             self.hubs[name] = hub
             log(f"Игра «{GAME_TITLES[name]}» подключена на /{name}/")
@@ -340,6 +345,162 @@ class Gateway:
                 "singleplayer": True,
             }
         return {"ok": True, "games": games}
+
+    # ------------------------------------------------------------------
+    # Аккаунты, JWT и прогресс: /api/auth/*, /api/progress/*
+    # ------------------------------------------------------------------
+    async def _read_json_body(
+        self, reader: asyncio.StreamReader, headers: dict[str, str]
+    ) -> dict[str, Any]:
+        try:
+            length = int(headers.get("content-length", "0") or "0")
+        except ValueError as exc:
+            raise AuthError("Некорректный Content-Length", 400) from exc
+        if length < 0:
+            raise AuthError("Некорректный Content-Length", 400)
+        if length > self.MAX_AUTH_BODY:
+            raise AuthError("Слишком большой запрос", 413)
+        if length == 0:
+            return {}
+        try:
+            raw = await asyncio.wait_for(reader.readexactly(length), timeout=12)
+        except (asyncio.IncompleteReadError, asyncio.TimeoutError) as exc:
+            raise AuthError("Не удалось прочитать запрос", 400) from exc
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise AuthError("Некорректный JSON", 400) from exc
+        if not isinstance(data, dict):
+            raise AuthError("Ожидался JSON-объект", 400)
+        return data
+
+    @staticmethod
+    def _auth_token(headers: dict[str, str]) -> str | None:
+        raw = headers.get("authorization", "")
+        if raw.lower().startswith("bearer "):
+            token = raw[7:].strip()
+            if token:
+                return token
+        alt = headers.get("x-auth-token", "").strip()
+        return alt or None
+
+    def _auth_user(self, headers: dict[str, str]) -> dict[str, Any]:
+        token = self._auth_token(headers)
+        return self.accounts.authenticate(token)
+
+    @staticmethod
+    def _write_json(
+        writer: asyncio.StreamWriter,
+        status: int,
+        payload: dict[str, Any],
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        try:
+            phrase = HTTPStatus(status).phrase
+        except ValueError:
+            phrase = "OK"
+        headers = [
+            f"HTTP/1.1 {status} {phrase}",
+            "Content-Type: application/json; charset=utf-8",
+            f"Content-Length: {len(body)}",
+            "Cache-Control: no-store",
+            "X-Content-Type-Options: nosniff",
+            "Connection: close",
+        ]
+        if extra_headers:
+            headers.extend(f"{key}: {value}" for key, value in extra_headers.items())
+        writer.write(("\r\n".join(headers) + "\r\n\r\n").encode("latin-1") + body)
+
+    async def _handle_api(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        method: str,
+        target: str,
+        headers: dict[str, str],
+    ) -> None:
+        route = unquote(urlsplit(target).path)
+        extra: dict[str, str] = {}
+        try:
+            if route == "/api/auth/register":
+                if method != "POST":
+                    raise AuthError("Метод не поддерживается", 405)
+                body = await self._read_json_body(reader, headers)
+                user = await asyncio.to_thread(
+                    self.accounts.register, body.get("username"), body.get("password")
+                )
+                token = self.accounts.issue_token(user)
+                self._write_json(writer, 201, {"ok": True, "token": token, "user": user})
+            elif route == "/api/auth/login":
+                if method != "POST":
+                    raise AuthError("Метод не поддерживается", 405)
+                body = await self._read_json_body(reader, headers)
+                user = await asyncio.to_thread(
+                    self.accounts.login, body.get("username"), body.get("password")
+                )
+                token = self.accounts.issue_token(user)
+                self._write_json(writer, 200, {"ok": True, "token": token, "user": user})
+            elif route == "/api/auth/me":
+                if method != "GET":
+                    raise AuthError("Метод не поддерживается", 405)
+                user = self._auth_user(headers)
+                progress = await asyncio.to_thread(
+                    self.accounts.list_progress, user["id"]
+                )
+                self._write_json(
+                    writer, 200, {"ok": True, "user": user, "progress": progress}
+                )
+            elif route == "/api/auth/logout":
+                if method != "POST":
+                    raise AuthError("Метод не поддерживается", 405)
+                self._write_json(writer, 200, {"ok": True})
+            elif route == "/api/progress" or route.startswith("/api/progress/"):
+                user = self._auth_user(headers)
+                rest = route[len("/api/progress"):].strip("/")
+                if not rest:
+                    if method != "GET":
+                        raise AuthError("Метод не поддерживается", 405)
+                    items = await asyncio.to_thread(
+                        self.accounts.list_progress, user["id"]
+                    )
+                    self._write_json(writer, 200, {"ok": True, "progress": items})
+                    return
+                game = rest.split("/")[0]
+                if "/" in rest:
+                    raise AuthError("Неизвестный адрес", 404)
+                if method == "GET":
+                    result = await asyncio.to_thread(
+                        self.accounts.get_progress, user["id"], game
+                    )
+                    self._write_json(writer, 200, {"ok": True, **result})
+                elif method in ("PUT", "POST"):
+                    body = await self._read_json_body(reader, headers)
+                    data = body.get("data") if "data" in body else body
+                    result = await asyncio.to_thread(
+                        self.accounts.save_progress, user["id"], game, data
+                    )
+                    self._write_json(writer, 200, {"ok": True, **result})
+                else:
+                    raise AuthError("Метод не поддерживается", 405)
+            else:
+                raise AuthError("Неизвестный адрес API", 404)
+        except AuthError as exc:
+            if exc.status == 401:
+                extra["WWW-Authenticate"] = "Bearer"
+            self._write_json(
+                writer,
+                exc.status,
+                {"ok": False, "error": exc.message},
+                extra,
+            )
+        except Exception:  # noqa: BLE001 - не роняем общий сервер
+            self._write_json(
+                writer,
+                500,
+                {"ok": False, "error": "Внутренняя ошибка сервера"},
+            )
+        await writer.drain()
 
     async def _handle_record(
         self,
@@ -508,6 +669,9 @@ class Gateway:
                 )
                 await writer.drain()
                 return
+            if route.startswith("/api/"):
+                await self._handle_api(reader, writer, method, target, headers)
+                return
             if route == "/favicon.ico":
                 icon = STATIC / "favicon.ico"
                 if icon.is_file():
@@ -627,6 +791,7 @@ async def run_server(host: str, port: int) -> None:
     log(f"Змейка:      http://localhost:{actual_port}/snake/")
     log(f"Танчики:     http://localhost:{actual_port}/tanki/")
     log(f"Морской бой: http://localhost:{actual_port}/sea-battle/")
+    log(f"Шахматы:     http://localhost:{actual_port}/chess/")
     for name, info in SOLO_GAMES.items():
         log(f"{info['title']}: http://localhost:{actual_port}/{name}/")
     loopback_only = host in ("localhost", "::1") or host.startswith("127.")

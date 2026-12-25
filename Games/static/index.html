@@ -315,8 +315,21 @@
       font-size: 12px;
     }
 
+    .header-side {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 12px;
+    }
+
+    .header-side [data-account-widget] {
+      display: flex;
+      justify-content: flex-end;
+    }
+
     @media (max-width: 640px) {
       body { padding: 18px; }
+      .header-side { align-items: flex-start; }
       header { margin-bottom: 22px; }
       .card { min-height: 290px; border-radius: 22px; }
       .solo-games { grid-template-columns: 1fr; }
@@ -338,13 +351,21 @@
         <p class="lead">
           Один сервер для всех игр. Запустите его на одном компьютере, откройте
           этот адрес на телефонах и ноутбуках в той же Wi‑Fi‑сети — и играйте
-          с друзьями в «Змейку», «Танчики» и «Морской бой», а в одиночные игры —
-          пасьянс, шахматы, гонки и раннер — в любое время.
+          с друзьями в «Змейку», «Танчики», «Морской бой» и шахматы, а в
+          одиночные игры — пасьянс, гонки и раннер — в любое время.
+        </p>
+        <p class="lead" style="margin-top:10px;font-size:14px">
+          Один аккаунт на все игры: имя автоматически подставляется в комнатах,
+          а прогресс сохраняется на сервере. Без регистрации тоже можно играть —
+          как гость, но прогресс гостя живёт только до закрытия вкладки.
         </p>
       </div>
-      <div class="status" id="status" role="status" aria-live="polite">
-        <span class="dot"></span>
-        <span id="status-text">Проверяем сервер…</span>
+      <div class="header-side">
+        <div class="status" id="status" role="status" aria-live="polite">
+          <span class="dot"></span>
+          <span id="status-text">Проверяем сервер…</span>
+        </div>
+        <div data-account-widget></div>
       </div>
     </header>
 
@@ -397,6 +418,23 @@
         </div>
         <div class="play">Играть <span class="arrow">→</span></div>
       </a>
+        <a class="card chess" href="/chess/">
+          <div class="icon" aria-hidden="true">♞</div>
+          <h2>Шахматы</h2>
+          <p>
+            Классические шахматы по локальной сети: создайте комнату с кодом,
+            играйте с другом на соседнем устройстве. А ещё — партия с
+            компьютером трёх уровней или вдвоём за одним экраном без сети.
+          </p>
+          <div class="tags">
+            <span class="tag">2 игрока по сети</span>
+            <span class="tag">комнаты с кодом</span>
+            <span class="tag">бот 3 уровней</span>
+            <span class="tag">офлайн-режим</span>
+          </div>
+          <div class="play">Играть <span class="arrow">→</span></div>
+        </a>
+
       </section>
 
       <div class="section-head">
@@ -416,23 +454,6 @@
           <div class="tags">
             <span class="tag">1 игрок</span>
             <span class="tag">без сети</span>
-            <span class="tag">отмена ходов</span>
-            <span class="tag">мышь и касания</span>
-          </div>
-          <div class="play">Играть <span class="arrow">→</span></div>
-        </a>
-
-        <a class="card chess" href="/chess/">
-          <div class="icon" aria-hidden="true">♞</div>
-          <h2>Шахматы</h2>
-          <p>
-            Классические шахматы с компьютером трёх уровней сложности или
-            вдвоём за одним устройством. Все правила, рокировка, взятие на
-            проходе, превращение пешки, отмена ходов и история партии.
-          </p>
-          <div class="tags">
-            <span class="tag">1–2 игрока</span>
-            <span class="tag">3 сложности</span>
             <span class="tag">отмена ходов</span>
             <span class="tag">мышь и касания</span>
           </div>
@@ -485,6 +506,7 @@
     </footer>
   </div>
 
+  <script src="/static/account.js"></script>
   <script>
     (() => {
       const status = document.getElementById("status");

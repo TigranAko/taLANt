@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#050c13">
-  <title>Шахматы — офлайн</title>
+  <title>Шахматы — по локальной сети и офлайн</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,10 +14,12 @@
       <div class="brand-mark" aria-hidden="true">♞</div>
       <div class="brand-text">
         <h1>Шахматы</h1>
-        <span>офлайн · с компьютером или вдвоём</span>
+        <span>по сети · с компьютером · вдвоём</span>
       </div>
       <div class="top-actions">
         <span class="timer" id="timer" title="Время партии">00:00</span>
+        <button type="button" class="btn lan-top-btn" id="lanBtn" title="Играть по локальной сети">🌐 По сети</button>
+        <span class="lan-badge hidden" id="lanBadge" title="Комната по сети"></span>
         <button type="button" class="icon-btn" id="soundBtn" title="Звук" aria-label="Звук">🔊</button>
         <button type="button" class="icon-btn" id="undoBtn" title="Отменить ход (U)" aria-label="Отменить ход" disabled>↶</button>
         <button type="button" class="btn accent" id="newBtn">Новая партия</button>
@@ -86,6 +88,67 @@
         </section>
       </aside>
     </main>
+  </div>
+
+  <div class="overlay hidden" id="lanModal" role="dialog" aria-modal="true" aria-labelledby="lanTitle">
+    <div class="modal lan-modal">
+      <button type="button" class="modal-close" id="lanClose" aria-label="Закрыть">×</button>
+      <p class="eyebrow">Локальная сеть</p>
+      <h2 id="lanTitle">Шахматы по сети</h2>
+      <p class="lan-conn" id="lanConn"><span class="lan-dot"></span><span id="lanConnText">Подключение к серверу…</span></p>
+
+      <div id="lanHome">
+        <div class="field">
+          <label for="lanName">Ваше имя</label>
+          <input class="text-input" id="lanName" maxlength="24" autocomplete="nickname" placeholder="Игрок">
+        </div>
+        <div class="lan-columns">
+          <div class="lan-box">
+            <h3>Создать комнату</h3>
+            <div class="field">
+              <label for="lanRoomName">Название комнаты</label>
+              <input class="text-input" id="lanRoomName" maxlength="24" placeholder="Дружеская партия">
+            </div>
+            <button type="button" class="btn accent big" id="lanCreateBtn" disabled>Создать комнату</button>
+          </div>
+          <div class="lan-box">
+            <h3>Войти по коду</h3>
+            <div class="field">
+              <label for="lanCodeInput">Код комнаты</label>
+              <input class="text-input code-input" id="lanCodeInput" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD">
+            </div>
+            <button type="button" class="btn big" id="lanJoinBtn" disabled>Войти в комнату</button>
+          </div>
+        </div>
+        <div class="lan-rooms-head">
+          <h3>Открытые комнаты</h3>
+          <button type="button" class="btn small ghost" id="lanRefreshBtn">Обновить</button>
+        </div>
+        <div class="lan-rooms" id="lanRooms"><div class="lan-empty">Пока нет открытых комнат — создайте первую!</div></div>
+      </div>
+
+      <div id="lanLobby" class="hidden">
+        <div class="lan-code-row">
+          <div>
+            <span class="lan-label">Код комнаты</span>
+            <strong class="lan-code" id="lanCodeShow">----</strong>
+          </div>
+          <button type="button" class="btn small" id="lanCopyBtn">Скопировать ссылку</button>
+        </div>
+        <p class="lan-room-name" id="lanRoomShow"></p>
+        <div class="lan-players" id="lanPlayers"></div>
+        <p class="lan-note" id="lanNote"></p>
+        <div class="lan-actions">
+          <button type="button" class="btn big" id="lanReadyBtn">Готов</button>
+          <button type="button" class="btn accent big" id="lanStartBtn" hidden>Начать партию</button>
+          <button type="button" class="btn accent big" id="lanRematchBtn" hidden>Реванш</button>
+          <button type="button" class="btn ghost big" id="lanLeaveBtn">Выйти из комнаты</button>
+        </div>
+      </div>
+
+      <p class="lan-error" id="lanError" role="alert"></p>
+      <p class="modal-note show">Играйте с другом на соседнем устройстве в той же Wi‑Fi‑сети. Без сети доступны партия с компьютером и игра вдвоём за одним экраном.</p>
+    </div>
   </div>
 
   <div class="overlay hidden" id="newModal" role="dialog" aria-modal="true" aria-labelledby="newTitle">

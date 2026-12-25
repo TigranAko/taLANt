@@ -8,7 +8,8 @@
 
   function requestedTable() {
     try {
-      const raw = new URLSearchParams(window.location.search).get('table') || '';
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('code') || params.get('table') || '';
       return raw.trim().toUpperCase();
     } catch (_) {
       return '';
@@ -18,8 +19,13 @@
   function syncTableUrl(code) {
     try {
       const url = new URL(window.location.href);
-      if (code) url.searchParams.set('table', code);
-      else url.searchParams.delete('table');
+      if (code) {
+        url.searchParams.set('code', code);
+        url.searchParams.delete('table');
+      } else {
+        url.searchParams.delete('code');
+        url.searchParams.delete('table');
+      }
       window.history.replaceState(null, '', url);
     } catch (_) { /* адресная строка может быть недоступна */ }
   }
@@ -95,6 +101,11 @@
     lastSoundKey: null,
     currentScreen: null,
     toastTimer: null,
+    rooms: [],
+    roomsSignature: '',
+    roomsTimer: null,
+    roomsPollSeq: 0,
+    roomsError: false,
   };
 
   const storage = {
@@ -216,6 +227,20 @@
     el.netText.textContent = ok ? 'В сети' : 'Переподключение…';
   }
 
+  function updateTopbarRoom(state) {
+    if (!el.topbarRoom || !el.topbarRoomCode) return;
+    const code = state && state.table ? String(state.table) : '';
+    el.topbarRoom.hidden = !code;
+    if (!code) {
+      el.topbarRoomCode.textContent = '';
+      el.topbarRoom.title = 'Ваша комната';
+      return;
+    }
+    const roomName = state.room_name || `Комната ${code}`;
+    el.topbarRoomCode.textContent = code;
+    el.topbarRoom.title = `${roomName} · код ${code}`;
+  }
+
   // ---------- Состояние и экраны ----------
 
   function resetPlacement() {
@@ -252,6 +277,7 @@
       return;
     }
     el.topbar.hidden = false;
+    updateTopbarRoom(state);
 
     if (state.phase === 'waiting') {
       hideResultModal();
@@ -287,18 +313,31 @@
   function showEntry(message, type) {
     hideResultModal();
     el.topbar.hidden = true;
+    updateTopbarRoom(null);
     app.currentScreen = null;
     setScreen('entry');
     setEntryBusy(false);
     if (message) showEntryMessage(message, type || 'error');
     else hideEntryMessage();
+    startRoomsPolling();
   }
 
   function setEntryBusy(busy, text) {
     app.entryBusy = busy;
     el.nameInput.disabled = busy;
+    if (el.roomNameInput) el.roomNameInput.disabled = busy;
+    if (el.codeInput) el.codeInput.disabled = busy;
     el.btnJoin.disabled = busy;
-    el.btnJoinText.textContent = busy ? (text || 'Подождите…') : 'Играть';
+    if (el.btnCreate) el.btnCreate.disabled = busy;
+    if (el.btnJoinCode) el.btnJoinCode.disabled = busy;
+    if (el.btnRefreshRooms) el.btnRefreshRooms.disabled = busy;
+    el.btnJoinText.textContent = busy
+      ? (text || 'Подождите…')
+      : 'Быстрый подбор без кода';
+    if (el.btnCreateText) {
+      el.btnCreateText.textContent = busy ? 'Подождите…' : 'Создать комнату';
+    }
+    if (el.roomsList) el.roomsList.classList.toggle('is-busy', busy);
   }
 
   function showEntryMessage(text, type) {
@@ -320,21 +359,37 @@
     app.toastTimer = window.setTimeout(() => { el.toast.hidden = true; }, 3400);
   }
 
-  async function handleJoinSubmit(event) {
-    event.preventDefault();
-    if (app.entryBusy) return;
-
+  function readPlayerName() {
     const name = el.nameInput.value.trim().replace(/\s+/g, ' ');
     if (!name) {
       showEntryMessage('Введите имя игрока.', 'error');
       el.nameInput.focus();
-      return;
+      return null;
     }
     if (name.length > 20) {
       showEntryMessage('Имя должно быть не длиннее 20 символов.', 'error');
       el.nameInput.focus();
-      return;
+      return null;
     }
+    return name;
+  }
+
+  function showEntryRequestError(err, fallback) {
+    setEntryBusy(false);
+    if (err && err.network) {
+      showEntryMessage('Нет связи с сервером. Проверьте, что он запущен, и попробуйте снова.', 'error');
+    } else if (err && err.status === 409) {
+      showEntryMessage('Стол уже занят: играют два игрока. Попробуйте войти позже.', 'error');
+    } else {
+      showEntryMessage((err && err.message) || fallback || 'Не удалось войти в игру.', 'error');
+    }
+  }
+
+  async function handleJoinSubmit(event) {
+    event.preventDefault();
+    if (app.entryBusy) return;
+    const name = readPlayerName();
+    if (!name) return;
 
     ensureAudio();
     hideEntryMessage();
@@ -366,18 +421,179 @@
       }
       startSession(result.token, result.state);
     } catch (err) {
-      setEntryBusy(false);
-      if (err.network) {
-        showEntryMessage('Нет связи с сервером. Проверьте, что он запущен, и попробуйте снова.', 'error');
-      } else if (err.status === 409) {
-        showEntryMessage('Стол уже занят: играют два игрока. Попробуйте войти позже.', 'error');
-      } else {
-        showEntryMessage(err.message || 'Не удалось войти в игру.', 'error');
+      showEntryRequestError(err, 'Не удалось войти в игру.');
+    }
+  }
+
+  async function handleCreateSubmit(event) {
+    event.preventDefault();
+    if (app.entryBusy) return;
+    const name = readPlayerName();
+    if (!name) return;
+    const roomName = el.roomNameInput
+      ? el.roomNameInput.value.trim().replace(/\s+/g, ' ')
+      : '';
+    if (roomName.length > 32) {
+      showEntryMessage('Название комнаты должно быть не длиннее 32 символов.', 'error');
+      el.roomNameInput.focus();
+      return;
+    }
+
+    ensureAudio();
+    hideEntryMessage();
+    setEntryBusy(true, 'Создаём комнату…');
+    try {
+      const result = await api('create', {
+        method: 'POST',
+        body: roomName ? { name, roomName } : { name },
+      });
+      startSession(result.token, result.state);
+    } catch (err) {
+      showEntryRequestError(err, 'Не удалось создать комнату.');
+    }
+  }
+
+  async function submitJoinCode(name, rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) {
+      showEntryMessage('Введите код комнаты.', 'error');
+      el.codeInput.focus();
+      return;
+    }
+    ensureAudio();
+    hideEntryMessage();
+    setEntryBusy(true, 'Ищем комнату…');
+    try {
+      const result = await api('join', {
+        method: 'POST',
+        body: { name, code },
+      });
+      startSession(result.token, result.state);
+    } catch (err) {
+      showEntryRequestError(err, 'Не удалось войти в комнату.');
+    }
+  }
+
+  async function handleJoinCodeSubmit(event) {
+    event.preventDefault();
+    if (app.entryBusy) return;
+    const name = readPlayerName();
+    if (!name) return;
+    await submitJoinCode(name, el.codeInput ? el.codeInput.value : '');
+  }
+
+  // ---------- Список открытых комнат ----------
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function stopRoomsPolling() {
+    if (app.roomsTimer) {
+      window.clearTimeout(app.roomsTimer);
+      app.roomsTimer = null;
+    }
+    app.roomsPollSeq += 1;
+  }
+
+  function startRoomsPolling() {
+    stopRoomsPolling();
+    if (app.token || document.hidden || app.currentScreen !== 'entry') return;
+    const seq = app.roomsPollSeq;
+    const active = () => (
+      seq === app.roomsPollSeq
+      && !app.token
+      && !document.hidden
+      && app.currentScreen === 'entry'
+    );
+    const tick = async () => {
+      app.roomsTimer = null;
+      if (!active()) return;
+      await loadRooms();
+      if (!active()) return;
+      app.roomsTimer = window.setTimeout(tick, app.roomsError ? 7000 : 4000);
+    };
+    tick();
+  }
+
+  function renderRooms(rooms) {
+    if (!el.roomsList) return;
+    if (!Array.isArray(rooms) || !rooms.length) {
+      el.roomsList.innerHTML = '<p class="rooms-empty">Пока нет открытых комнат. Создайте свою — и она появится в списке!</p>';
+      return;
+    }
+    el.roomsList.innerHTML = rooms.map((room) => {
+      const code = String(room.code || room.table || '').toUpperCase();
+      const safeCode = escapeHtml(code);
+      const title = escapeHtml(room.name || room.room_name || `Комната ${code}`);
+      const players = Array.isArray(room.players) ? room.players : [];
+      const host = players[0] ? escapeHtml(players[0].name || 'Игрок') : 'Игрок';
+      const count = `${players.length}/2`;
+      return `<button type="button" class="room-item" data-room-code="${safeCode}" aria-label="Войти в комнату ${safeCode} — ${title}">`
+        + `<span class="room-item-code">${safeCode}</span>`
+        + `<span class="room-item-body"><strong>${title}</strong>`
+        + `<span class="room-item-meta">Хозяин: ${host} · ${count} игрока · ждём соперника</span></span>`
+        + '<span class="room-item-join">Войти</span>'
+        + '</button>';
+    }).join('');
+  }
+
+  function roomsSignatureOf(rooms) {
+    if (!Array.isArray(rooms)) return '[]';
+    return JSON.stringify(rooms.map((room) => [
+      room.code || room.table,
+      room.name || room.room_name,
+      room.phase,
+      (Array.isArray(room.players) ? room.players : []).map((p) => [p.name, p.online, p.ready]),
+    ]));
+  }
+
+  async function loadRooms() {
+    if (!el.roomsList) return;
+    try {
+      const payload = await api('rooms');
+      app.roomsError = false;
+      const rooms = Array.isArray(payload.rooms) ? payload.rooms : [];
+      app.rooms = rooms;
+      const signature = roomsSignatureOf(rooms);
+      if (signature !== app.roomsSignature) {
+        app.roomsSignature = signature;
+        renderRooms(rooms);
+      }
+      if (el.roomsStatus) {
+        el.roomsStatus.hidden = true;
+        el.roomsStatus.textContent = '';
+      }
+    } catch (_) {
+      app.roomsError = true;
+      if (!app.rooms.length) {
+        el.roomsList.innerHTML = '<p class="rooms-empty">Не удалось загрузить комнаты. Проверьте связь с сервером.</p>';
+        app.roomsSignature = '';
+      }
+      if (el.roomsStatus) {
+        el.roomsStatus.hidden = false;
+        el.roomsStatus.textContent = 'Список комнат временно недоступен — попробуем обновить автоматически.';
       }
     }
   }
 
+  function onRoomsListClick(event) {
+    const item = event.target.closest('[data-room-code]');
+    if (!item || app.entryBusy) return;
+    const code = item.dataset.roomCode || '';
+    if (el.codeInput) el.codeInput.value = code;
+    const name = readPlayerName();
+    if (!name) return;
+    submitJoinCode(name, code);
+  }
+
   function startSession(token, state) {
+    stopRoomsPolling();
     app.token = token;
     storage.set(sessionStorage, TOKEN_KEY, token);
     app.state = null;
@@ -516,19 +732,21 @@
     const urls = getShareUrls();
     if (!urls.length) urls.push(withBase(window.location.origin));
     const tableCode = state.table ? String(state.table) : '';
+    const roomName = state.room_name || (tableCode ? `Комната ${tableCode}` : 'Комната');
+    if (el.waitingRoomName) el.waitingRoomName.textContent = roomName;
     el.shareUrl.textContent = tableCode
-      ? `${urls[0]}?table=${encodeURIComponent(tableCode)}`
+      ? `${urls[0]}?code=${encodeURIComponent(tableCode)}`
       : urls[0];
     if (el.waitingCode) {
       el.waitingCode.hidden = !tableCode;
-      el.waitingCode.textContent = tableCode ? `Код стола: ${tableCode}` : '';
+      el.waitingCode.textContent = tableCode ? `Код комнаты: ${tableCode}` : '';
     }
 
     if (isLocalHost(urls[0])) {
       const examplePort = window.location.port ? ':' + window.location.port : '';
-      el.shareHint.textContent = `Это адрес для этого же компьютера. Чтобы подключить телефон или другой ноутбук, нужен адрес вида 192.168.…${examplePort} — проверьте, что устройства в одной сети, и при необходимости перезапустите сервер.`;
+      el.shareHint.textContent = `Это адрес для этого же компьютера. Чтобы подключить телефон или другой ноутбук, нужен адрес вида 192.168.…${examplePort} — проверьте, что устройства в одной сети, и при необходимости перезапустите сервер. Также друг может ввести код комнаты на экране входа.`;
     } else {
-      el.shareHint.textContent = 'Откройте этот адрес на втором устройстве в той же Wi‑Fi или локальной сети. Устанавливать ничего не нужно.';
+      el.shareHint.textContent = 'Откройте этот адрес на втором устройстве в той же Wi‑Fi или локальной сети или введите код комнаты на экране входа. Устанавливать ничего не нужно.';
     }
 
     const alternatives = urls
@@ -540,6 +758,36 @@
     } else {
       el.shareAlts.hidden = true;
       el.shareAlts.textContent = '';
+    }
+
+    if (el.waitingPlayers) {
+      const players = Array.isArray(state.players) ? state.players : [];
+      const slots = [players[0] || null, players[1] || null];
+      el.waitingPlayers.innerHTML = slots.map((player, index) => {
+        if (!player) {
+          return `<div class="lobby-player is-empty">`
+            + `<span class="lobby-seat">${index + 1}</span>`
+            + `<span class="lobby-player-copy"><strong>Ожидаем второго игрока…</strong>`
+            + '<span>Расстановка начнётся автоматически, как только соперник войдёт.</span></span>'
+            + '</div>';
+        }
+        const isYou = player.seat === state.you.seat;
+        const who = isYou ? 'Вы' : 'Соперник';
+        const statusText = !player.online ? 'не в сети' : (player.ready ? 'флот готов' : 'в лобби');
+        const stateClass = !player.online ? ' is-offline' : (player.ready ? ' is-ready' : ' is-online');
+        return `<div class="lobby-player${stateClass}">`
+          + `<span class="lobby-seat">${index + 1}</span>`
+          + `<span class="lobby-player-copy"><strong>${escapeHtml(player.name)}</strong>`
+          + `<span>${who} · ${statusText}</span></span>`
+          + `<span class="lobby-badge">${player.ready ? 'готов' : (player.online ? 'в лобби' : 'не в сети')}</span>`
+          + '</div>';
+      }).join('');
+    }
+    if (el.waitingStatus) {
+      const filled = Array.isArray(state.players)
+        ? state.players.filter(Boolean).length
+        : 1;
+      el.waitingStatus.textContent = `${filled} из 2 игроков в комнате · расстановка начнётся автоматически.`;
     }
   }
 
@@ -655,6 +903,16 @@
   }
 
   function renderPlacement(state) {
+    if (el.placementRoom) {
+      const code = state.table ? String(state.table) : '';
+      el.placementRoom.hidden = !code;
+      if (code) {
+        const roomName = state.room_name ? ` · ${state.room_name}` : '';
+        el.placementRoom.textContent = `Комната ${code}${roomName}`;
+      } else {
+        el.placementRoom.textContent = '';
+      }
+    }
     const locked = Boolean(state.you.ready);
     const fleet = placementFleet(state);
     const remaining = remainingCounts(fleet);
@@ -1079,6 +1337,17 @@
       el.resultReason.textContent = '';
     }
 
+    if (el.resultRoom) {
+      const code = state.table ? String(state.table) : '';
+      el.resultRoom.hidden = !code;
+      if (code) {
+        const roomName = state.room_name ? ` · ${state.room_name}` : '';
+        el.resultRoom.textContent = `Комната ${code}${roomName}`;
+      } else {
+        el.resultRoom.textContent = '';
+      }
+    }
+
     const canRematch = Boolean(state.can_rematch);
     el.btnRematch.hidden = !canRematch;
     if (canRematch) {
@@ -1251,7 +1520,17 @@
   }
 
   function onVisibilityChange() {
-    if (!document.hidden && app.token) startPolling(app.token);
+    if (document.hidden) {
+      // Список комнат не нужен в фоне; игровой long-poll оставляем, чтобы
+      // не пропустить ход и не выглядеть отключённым для соперника.
+      stopRoomsPolling();
+      return;
+    }
+    if (app.token) {
+      startPolling(app.token);
+    } else if (app.currentScreen === 'entry') {
+      startRoomsPolling();
+    }
   }
 
   function cacheElements() {
@@ -1264,16 +1543,31 @@
     };
     Object.assign(el, {
       topbar: byId('topbar'),
+      topbarRoom: byId('topbar-room'),
+      topbarRoomCode: byId('topbar-room-code'),
       netStatus: byId('net-status'),
       netText: byId('net-text'),
       soundToggle: byId('sound-toggle'),
       btnLeave: byId('btn-leave'),
+      createForm: byId('create-form'),
+      roomNameInput: byId('room-name-input'),
+      btnCreate: byId('btn-create'),
+      btnCreateText: byId('btn-create-text'),
+      joinCodeForm: byId('join-code-form'),
+      codeInput: byId('code-input'),
+      btnJoinCode: byId('btn-join-code'),
       joinForm: byId('join-form'),
       nameInput: byId('name-input'),
       btnJoin: byId('btn-join'),
       btnJoinText: byId('btn-join-text'),
       entryMessage: byId('entry-message'),
+      roomsList: byId('rooms-list'),
+      roomsStatus: byId('rooms-status'),
+      btnRefreshRooms: byId('btn-refresh-rooms'),
       waitingName: byId('waiting-name'),
+      waitingRoomName: byId('waiting-room-name'),
+      waitingPlayers: byId('waiting-players'),
+      waitingStatus: byId('waiting-status'),
       shareUrl: byId('share-url'),
       waitingCode: byId('waiting-code'),
       btnCopyUrl: byId('btn-copy-url'),
@@ -1281,6 +1575,7 @@
       shareAlts: byId('share-alts'),
       placementOpponentWrap: byId('placement-opponent-wrap'),
       placementOpponent: byId('placement-opponent'),
+      placementRoom: byId('placement-room'),
       placementBoard: byId('placement-board'),
       placementControls: byId('placement-controls'),
       placementReadyPanel: byId('placement-ready-panel'),
@@ -1315,6 +1610,7 @@
       resultTitle: byId('result-title'),
       resultText: byId('result-text'),
       resultReason: byId('result-reason'),
+      resultRoom: byId('result-room'),
       btnRematch: byId('btn-rematch'),
       btnNewOpponent: byId('btn-new-opponent'),
       rematchHint: byId('rematch-hint'),
@@ -1325,9 +1621,37 @@
 
   function bindEvents() {
     el.joinForm.addEventListener('submit', handleJoinSubmit);
+    if (el.createForm) el.createForm.addEventListener('submit', handleCreateSubmit);
+    if (el.joinCodeForm) el.joinCodeForm.addEventListener('submit', handleJoinCodeSubmit);
     el.nameInput.addEventListener('input', () => {
       if (!el.entryMessage.hidden) hideEntryMessage();
     });
+    if (el.codeInput) {
+      el.codeInput.addEventListener('input', () => {
+        el.codeInput.value = el.codeInput.value.toUpperCase().replace(/\s+/g, '');
+        if (!el.entryMessage.hidden) hideEntryMessage();
+      });
+      el.codeInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          if (el.joinCodeForm) el.joinCodeForm.requestSubmit
+            ? el.joinCodeForm.requestSubmit()
+            : handleJoinCodeSubmit(event);
+        }
+      });
+    }
+    if (el.roomNameInput) {
+      el.roomNameInput.addEventListener('input', () => {
+        if (!el.entryMessage.hidden) hideEntryMessage();
+      });
+    }
+    if (el.roomsList) el.roomsList.addEventListener('click', onRoomsListClick);
+    if (el.btnRefreshRooms) {
+      el.btnRefreshRooms.addEventListener('click', () => {
+        if (app.entryBusy) return;
+        loadRooms();
+      });
+    }
     el.btnLeave.addEventListener('click', leaveGame);
     el.soundToggle.addEventListener('click', toggleSound);
     el.btnCopyUrl.addEventListener('click', copyPrimaryUrl);
@@ -1369,6 +1693,8 @@
     const savedName = storage.get(localStorage, NAME_KEY) || '';
     const savedToken = storage.get(sessionStorage, TOKEN_KEY);
     el.nameInput.value = savedName;
+    const linkCode = requestedTable();
+    if (linkCode && el.codeInput) el.codeInput.value = linkCode;
 
     if (savedToken) {
       restoreSession(savedToken, savedName);

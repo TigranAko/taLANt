@@ -856,3 +856,139 @@ button:focus-visible, a:focus-visible {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ------------------------------------------------------------- сеть / комнаты */
+.lan-top-btn { height: 38px; padding: 0 13px; font-size: 12.5px; gap: 5px; }
+.lan-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(143, 227, 136, 0.38);
+  background: rgba(143, 227, 136, 0.1);
+  color: var(--green);
+  font: 700 12px/1 var(--mono);
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lan-badge.hidden { display: none; }
+.lan-badge:hover { border-color: rgba(143, 227, 136, 0.7); }
+
+.lan-modal { width: min(600px, 100%); }
+.lan-conn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -6px 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.lan-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--muted);
+  box-shadow: 0 0 8px rgba(134, 166, 180, 0.4);
+}
+.lan-conn.online .lan-dot { background: var(--green); box-shadow: 0 0 10px rgba(143, 227, 136, 0.8); }
+.lan-conn.offline .lan-dot { background: var(--red); box-shadow: 0 0 10px rgba(255, 94, 110, 0.8); }
+
+.text-input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(2, 10, 16, 0.65);
+  color: var(--text);
+  font: 600 14px/1 var(--sans);
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.text-input:focus { border-color: var(--line-strong); box-shadow: 0 0 0 3px rgba(94, 231, 255, 0.12); }
+.text-input::placeholder { color: #587483; }
+.code-input { font: 800 18px/1 var(--mono); letter-spacing: 0.22em; text-transform: uppercase; text-align: center; }
+
+.lan-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.lan-box {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  flex-direction: column;
+}
+.lan-box h3, .lan-rooms-head h3 { margin: 0 0 10px; font-size: 13px; letter-spacing: -0.01em; }
+.lan-box .field { margin-bottom: 10px; }
+.lan-box .btn { margin-top: auto; }
+.lan-rooms-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0 8px; }
+.lan-rooms-head h3 { margin: 0; }
+.btn.small { height: 30px; padding: 0 10px; border-radius: 9px; font-size: 11.5px; }
+.btn[disabled] { opacity: 0.45; cursor: default; pointer-events: none; }
+.lan-rooms { display: flex; flex-direction: column; gap: 7px; max-height: 170px; overflow-y: auto; }
+.lan-empty { padding: 12px; border-radius: 11px; border: 1px dashed rgba(255, 255, 255, 0.1); color: var(--muted); font-size: 12.5px; text-align: center; }
+.lan-room-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.lan-room-item:hover { border-color: var(--line-strong); background: rgba(94, 231, 255, 0.07); }
+.lan-room-item:disabled { opacity: 0.5; cursor: default; }
+.lan-room-code { flex: 0 0 auto; padding: 5px 8px; border-radius: 8px; background: rgba(94, 231, 255, 0.13); color: var(--cyan); font: 800 12px/1 var(--mono); letter-spacing: 0.1em; }
+.lan-room-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lan-room-meta strong { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lan-room-meta span { font-size: 11px; color: var(--muted); }
+.lan-room-play { margin-left: auto; color: var(--cyan); font-size: 12px; font-weight: 700; white-space: nowrap; }
+
+.lan-code-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.lan-label { display: block; color: var(--muted); font: 700 10px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 5px; }
+.lan-code { display: inline-block; padding: 6px 12px; border-radius: 10px; border: 1px solid rgba(94, 231, 255, 0.3); background: rgba(94, 231, 255, 0.1); color: var(--cyan); font: 800 20px/1 var(--mono); letter-spacing: 0.18em; }
+.lan-room-name { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; }
+.lan-players { display: grid; gap: 8px; margin-bottom: 12px; }
+.lan-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.035);
+}
+.lan-player.me { border-color: rgba(94, 231, 255, 0.32); background: rgba(94, 231, 255, 0.07); }
+.lan-player-avatar { width: 32px; height: 32px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 10px; background: rgba(255, 184, 94, 0.13); font-size: 18px; }
+.lan-player-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lan-player-info strong { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lan-player-info span { color: var(--muted); font-size: 11px; }
+.lan-player-tags { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.lan-tag { padding: 4px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); color: var(--muted); font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.lan-tag.ready { background: rgba(143, 227, 136, 0.14); color: var(--green); }
+.lan-tag.offline { background: rgba(255, 94, 110, 0.14); color: var(--red); }
+.lan-tag.wait { background: rgba(255, 184, 94, 0.13); color: var(--amber); }
+.lan-note { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; line-height: 1.45; min-height: 18px; }
+.lan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.lan-actions .btn { flex: 1 1 130px; }
+.lan-actions .btn[hidden] { display: none; }
+.lan-error { min-height: 18px; margin: 0 0 8px; color: var(--red); font-size: 12.5px; }
+.lan-modal .modal-note { margin-top: 4px; }
+
+@media (max-width: 560px) {
+  .lan-columns { grid-template-columns: 1fr; }
+  .lan-top-btn { width: 34px; padding: 0; overflow: hidden; font-size: 0; }
+  .lan-top-btn::before { content: "🌐"; font-size: 16px; }
+  .lan-badge { height: 34px; padding: 0 8px; font-size: 11px; }
+  .lan-modal { padding: 16px 13px; }
+  .lan-rooms { max-height: 140px; }
+}
