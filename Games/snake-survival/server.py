@@ -18,6 +18,7 @@ import hashlib
 import json
 import math
 import mimetypes
+import os
 import random
 import secrets
 import socket
@@ -39,6 +40,17 @@ from simulation import PlayerSpec, Round, TARGET_WINS, normalize_settings
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
+STATIC_ROOT_OVERRIDE: Path | None = None
+
+
+def _static_root() -> Path:
+    if STATIC_ROOT_OVERRIDE is not None:
+        return Path(STATIC_ROOT_OVERRIDE)
+    env_root = os.environ.get("GAMES_STATIC_ROOT")
+    if env_root:
+        return Path(env_root).resolve()
+    return HERE.parent
+
 
 MAX_PLAYERS = 4
 MAX_ROOMS = 64
@@ -123,8 +135,9 @@ def static_response(path: str, method: str) -> bytes:
         body = json.dumps({"ok": True, "rooms": "see server"}).encode()
         return http_response("200 OK", body, "application/json; charset=utf-8")
 
+    root = _static_root()
     if route == "/static/account.js":
-        candidate = (HERE.parent / "static" / "account.js").resolve()
+        candidate = (root / "static" / "account.js").resolve()
         if not candidate.is_file():
             return http_response("404 Not Found", b"Not found")
     else:
@@ -134,9 +147,10 @@ def static_response(path: str, method: str) -> bytes:
             relative = route.lstrip("/")
             if not relative or relative.startswith(".") or ".." in Path(relative).parts:
                 return http_response("404 Not Found", b"Not found")
-        candidate = (STATIC / relative).resolve()
+        static_dir = (root / "snake-survival" / "static").resolve()
+        candidate = (static_dir / relative).resolve()
         try:
-            candidate.relative_to(STATIC.resolve())
+            candidate.relative_to(static_dir)
         except ValueError:
             return http_response("404 Not Found", b"Not found")
         if not candidate.is_file():

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import secrets
 import socket
 import sys
@@ -649,11 +650,28 @@ class Game:
             return {"phase": self.phase, "version": self.version}
 
 
+HERE = Path(__file__).resolve().parent
+STATIC_ROOT_OVERRIDE: Path | None = None
+
+
+def _static_root() -> Path:
+    if STATIC_ROOT_OVERRIDE is not None:
+        return Path(STATIC_ROOT_OVERRIDE)
+    env_root = os.environ.get("GAMES_STATIC_ROOT")
+    if env_root:
+        return Path(env_root).resolve()
+    return HERE.parent
+
+
 def asset_path(name: str) -> Path:
-    return Path(__file__).resolve().with_name(name)
+    return _static_root() / "sea-battle" / name
 
 
-ACCOUNT_JS = Path(__file__).resolve().parent.parent / "static" / "account.js"
+def account_js_path() -> Path:
+    return _static_root() / "static" / "account.js"
+
+
+ACCOUNT_JS = HERE.parent / "static" / "account.js"
 
 STATIC_ROUTES = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -1055,7 +1073,7 @@ class SeaApp:
         try:
             if method in ("GET", "HEAD"):
                 if path == "/static/account.js":
-                    payload = ACCOUNT_JS.read_bytes()
+                    payload = account_js_path().read_bytes()
                     if method == "HEAD":
                         payload = b""
                     return 200, "text/javascript; charset=utf-8", payload
