@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,25 +17,45 @@ import server as gateway_server  # noqa: E402
 from ws_client import WSClient  # noqa: E402
 
 
-async def http_get(port: int, path: str) -> tuple[int, dict[str, str], bytes]:
+async def http_request(
+    port: int,
+    path: str,
+    method: str = "GET",
+    payload: dict | None = None,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, dict[str, str], bytes]:
     reader, writer = await asyncio.open_connection("127.0.0.1", port)
-    writer.write(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
+    body = b""
+    if payload is not None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    lines = [f"{method} {path} HTTP/1.1", "Host: 127.0.0.1"]
+    for key, value in (headers or {}).items():
+        lines.append(f"{key}: {value}")
+    if payload is not None:
+        lines.append("Content-Type: application/json")
+        lines.append(f"Content-Length: {len(body)}")
+    writer.write(("\r\n".join(lines) + "\r\n\r\n").encode("utf-8") + body)
     await writer.drain()
-    raw = await asyncio.wait_for(reader.read(), timeout=5)
+    raw = await asyncio.wait_for(reader.read(), timeout=10)
     writer.close()
-    head, _, body = raw.partition(b"\r\n\r\n")
-    lines = head.decode("latin-1").split("\r\n")
-    status = int(lines[0].split(" ", 2)[1])
-    headers: dict[str, str] = {}
-    for line in lines[1:]:
+    head, _, response_body = raw.partition(b"\r\n\r\n")
+    head_lines = head.decode("latin-1").split("\r\n")
+    status = int(head_lines[0].split(" ", 2)[1])
+    response_headers: dict[str, str] = {}
+    for line in head_lines[1:]:
         key, _, value = line.partition(":")
-        headers[key.strip().lower()] = value.strip()
-    return status, headers, body
+        response_headers[key.strip().lower()] = value.strip()
+    return status, response_headers, response_body
+
+
+async def http_get(port: int, path: str) -> tuple[int, dict[str, str], bytes]:
+    return await http_request(port, path)
 
 
 class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.gateway = gateway_server.Gateway()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.gateway = gateway_server.Gateway(data_dir=self.tmp.name)
         self.gateway.load()
         self.server = await asyncio.start_server(
             self.gateway.handle_connection, "127.0.0.1", 0
@@ -45,6 +66,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.server.close()
         await self.server.wait_closed()
         await self.gateway.stop()
+        self.tmp.cleanup()
 
     async def test_portal_and_health(self) -> None:
         status, headers, body = await http_get(self.port, "/")
@@ -218,8 +240,6 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 404)
 
     async def test_subway_runner_record_api(self) -> None:
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             record = Path(tmp) / "record.json"
             self.gateway.record_path = record
@@ -334,6 +354,178 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                     lobby = await ws.recv_json(timeout=3)
                     self.assertEqual(lobby["type"], "lobby")
                     self.assertEqual(len(lobby["players"]), 1)
+                finally:
+                    await ws.close()
+
+    async def test_games_include_account_client_and_mobile_viewport(self) -> None:
+        status, headers, body = await http_get(self.port, "/static/account.js")
+        self.assertEqual(status, 200)
+        self.assertIn("javascript", headers["content-type"])
+        self.assertIn(b"GamesAccount", body)
+
+        expected_name_field = {
+            "snake": 'id="name-input"',
+            "tanki": 'id="name-input"',
+            "sea-battle": 'id="name-input"',
+            "chess": 'id="lanName"',
+        }
+        for path in (
+            "/snake/",
+            "/tanki/",
+            "/sea-battle/",
+            "/chess/",
+            "/solitaire/",
+            "/hill-climb/",
+            "/subway-runner/",
+        ):
+            with self.subTest(path=path):
+                status, headers, body = await http_get(self.port, path)
+                self.assertEqual(status, 200)
+                self.assertIn("text/html", headers["content-type"])
+                page = body.decode("utf-8")
+                self.assertIn('name="viewport"', page)
+                self.assertIn("width=device-width", page)
+                self.assertIn('/static/account.js', page)
+                self.assertIn("data-account-widget", page)
+                game = path.strip("/")
+                if game in expected_name_field:
+                    self.assertIn("data-account-name", page)
+                    marker = expected_name_field[game]
+                    field_start = page.index(marker)
+                    field_end = page.index(">", field_start)
+                    self.assertIn(
+                        "data-account-name", page[field_start:field_end], game
+                    )
+
+    async def test_standalone_game_servers_serve_account_client(self) -> None:
+        account_js = (ROOT / "static" / "account.js").read_bytes()
+        for game in ("snake", "tanki", "chess"):
+            with self.subTest(game=game):
+                module = self.gateway.modules[game]
+                raw = module.static_response("/static/account.js", "GET")
+                head, _, body = raw.partition(b"\r\n\r\n")
+                self.assertIn(b"200 OK", head.split(b"\r\n", 1)[0])
+                self.assertIn(b"javascript", head.lower())
+                self.assertEqual(body, account_js)
+
+        status, content_type, body = self.gateway.sea_app.handle(
+            "GET", "/static/account.js", {}
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("javascript", content_type)
+        self.assertEqual(body, account_js)
+
+    async def test_auth_http_flow_and_progress(self) -> None:
+        status, _, body = await http_request(
+            self.port,
+            "/api/auth/register",
+            "POST",
+            {"username": "ИгрокАкк", "password": "secret1"},
+        )
+        self.assertEqual(status, 201, body)
+        registered = json.loads(body)
+        token = registered["token"]
+        self.assertEqual(registered["user"]["username"], "ИгрокАкк")
+
+        status, _, body = await http_request(
+            self.port,
+            "/api/auth/register",
+            "POST",
+            {"username": "игрокакк", "password": "secret1"},
+        )
+        self.assertEqual(status, 409)
+
+        status, _, body = await http_request(
+            self.port, "/api/auth/me", headers={"Authorization": f"Bearer {token}"}
+        )
+        self.assertEqual(status, 200)
+        me = json.loads(body)
+        self.assertEqual(me["user"]["username"], "ИгрокАкк")
+        self.assertEqual(me["progress"], [])
+
+        progress = {"v": 1, "values": {"solitaire_save_v1": "{}"}}
+        status, _, body = await http_request(
+            self.port,
+            "/api/progress/solitaire",
+            "PUT",
+            {"data": progress},
+            {"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(status, 200, body)
+        self.assertGreater(json.loads(body)["updatedAt"], 0)
+
+        status, _, body = await http_request(
+            self.port,
+            "/api/progress/solitaire",
+            headers={"X-Auth-Token": token},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["data"], progress)
+
+        status, _, body = await http_request(
+            self.port,
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [item["game"] for item in json.loads(body)["progress"]], ["solitaire"]
+        )
+
+        status, _, _ = await http_request(
+            self.port, "/api/progress/solitaire", headers={"Authorization": "Bearer bad"}
+        )
+        self.assertEqual(status, 401)
+        status, _, _ = await http_request(
+            self.port,
+            "/api/progress/unknown",
+            "PUT",
+            {"data": {}},
+            {"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(status, 404)
+        status, _, _ = await http_request(
+            self.port,
+            "/api/auth/logout",
+            "POST",
+            {},
+            {"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(status, 200)
+
+    async def test_websocket_account_token_overrides_player_name(self) -> None:
+        status, _, body = await http_request(
+            self.port,
+            "/api/auth/register",
+            "POST",
+            {"username": "СетевойИгрок", "password": "secret1"},
+        )
+        self.assertEqual(status, 201)
+        token = json.loads(body)["token"]
+        for game in ("snake", "tanki"):
+            with self.subTest(game=game):
+                ws = await WSClient.connect("127.0.0.1", self.port, f"/{game}/ws")
+                try:
+                    self.assertEqual((await ws.recv_json(timeout=3))["type"], "rooms")
+                    await ws.send_json(
+                        {
+                            "type": "create",
+                            "name": "ЧужоеИмя",
+                            "roomName": "Комната",
+                            "token": "q" * 16,
+                            "authToken": token,
+                        }
+                    )
+                    lobby = None
+                    for _ in range(8):
+                        message = await ws.recv_json(timeout=3)
+                        if message.get("type") == "lobby":
+                            lobby = message
+                            break
+                    self.assertIsNotNone(lobby)
+                    self.assertEqual(
+                        [p["name"] for p in lobby["players"]], ["СетевойИгрок"]
+                    )
                 finally:
                     await ws.close()
 

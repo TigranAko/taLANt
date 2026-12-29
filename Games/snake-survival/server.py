@@ -123,19 +123,24 @@ def static_response(path: str, method: str) -> bytes:
         body = json.dumps({"ok": True, "rooms": "see server"}).encode()
         return http_response("200 OK", body, "application/json; charset=utf-8")
 
-    if route in ("/", "/index.html"):
-        relative = "index.html"
-    else:
-        relative = route.lstrip("/")
-        if not relative or relative.startswith(".") or ".." in Path(relative).parts:
+    if route == "/static/account.js":
+        candidate = (HERE.parent / "static" / "account.js").resolve()
+        if not candidate.is_file():
             return http_response("404 Not Found", b"Not found")
-    candidate = (STATIC / relative).resolve()
-    try:
-        candidate.relative_to(STATIC.resolve())
-    except ValueError:
-        return http_response("404 Not Found", b"Not found")
-    if not candidate.is_file():
-        return http_response("404 Not Found", b"Not found")
+    else:
+        if route in ("/", "/index.html"):
+            relative = "index.html"
+        else:
+            relative = route.lstrip("/")
+            if not relative or relative.startswith(".") or ".." in Path(relative).parts:
+                return http_response("404 Not Found", b"Not found")
+        candidate = (STATIC / relative).resolve()
+        try:
+            candidate.relative_to(STATIC.resolve())
+        except ValueError:
+            return http_response("404 Not Found", b"Not found")
+        if not candidate.is_file():
+            return http_response("404 Not Found", b"Not found")
 
     body = candidate.read_bytes()
     content_type = mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"

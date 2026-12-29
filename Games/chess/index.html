@@ -59,6 +59,7 @@
       </section>
 
       <aside class="sidebar">
+        <div class="account-slot" data-account-widget></div>
         <section class="status-card" id="statusCard" aria-live="polite">
           <div class="status-main">
             <span class="status-dot" id="statusDot"></span>
@@ -100,7 +101,7 @@
       <div id="lanHome">
         <div class="field">
           <label for="lanName">Ваше имя</label>
-          <input class="text-input" id="lanName" maxlength="24" autocomplete="nickname" placeholder="Игрок">
+          <input class="text-input" id="lanName" maxlength="24" autocomplete="nickname" placeholder="Игрок" data-account-name>
         </div>
         <div class="lan-columns">
           <div class="lan-box">
@@ -206,6 +207,7 @@
     </div>
   </div>
 
+  <script src="/static/account.js"></script>
   <script src="engine.js"></script>
   <script src="app.js"></script>
 </body>

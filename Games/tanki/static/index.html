@@ -68,10 +68,12 @@
             </div>
           </div>
 
+          <div class="account-slot" data-account-widget></div>
+
           <div class="field-row">
             <div class="field">
               <label class="field-label" for="name-input">Ваше имя</label>
-              <input id="name-input" class="text-input" type="text" maxlength="16" autocomplete="nickname" placeholder="Например, Ара">
+              <input id="name-input" class="text-input" type="text" maxlength="16" autocomplete="nickname" placeholder="Например, Ара" data-account-name>
             </div>
             <div class="field">
               <label class="field-label" for="room-name-input">Название комнаты</label>
@@ -192,6 +194,7 @@
 
     <div id="toast" class="toast" role="status"></div>
   </div>
+  <script src="/static/account.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

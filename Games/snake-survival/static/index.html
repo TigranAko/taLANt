@@ -43,8 +43,9 @@
         </div>
 
         <div class="panel home-panel">
+          <div class="account-slot" data-account-widget></div>
           <label class="field-label" for="name-input">Ваше имя</label>
-          <input id="name-input" class="text-input" type="text" maxlength="16" autocomplete="nickname" placeholder="Например, Ара">
+          <input id="name-input" class="text-input" type="text" maxlength="16" autocomplete="nickname" placeholder="Например, Ара" data-account-name>
 
           <button id="create-btn" class="btn primary wide">Создать комнату</button>
 
@@ -211,6 +212,7 @@
     </div>
   </div>
 
+  <script src="/static/account.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

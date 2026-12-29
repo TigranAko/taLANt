@@ -8,6 +8,7 @@
   <title>Морской бой — локальная сеть</title>
   <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAxMDAgMTAwJz48dGV4dCB5PScuOWVtJyBmb250LXNpemU9JzkwJz7impM8L3RleHQ+PC9zdmc+">
   <link rel="stylesheet" href="style.css">
+  <script src="/static/account.js"></script>
   <script src="app.js" defer></script>
 </head>
 <body data-screen="entry">
@@ -106,8 +107,9 @@
             </div>
             <h2>Создать комнату или войти</h2>
             <p class="entry-card-text">Введите имя — соперник увидит его во время боя. Создайте комнату с кодом или присоединитесь к открытой.</p>
+            <div class="account-slot" data-account-widget></div>
             <label class="field-label" for="name-input">Ваше имя</label>
-            <input class="text-input" id="name-input" name="name" type="text" maxlength="20" placeholder="Например, Анна" autocomplete="nickname" autocapitalize="words" enterkeyhint="next" required>
+            <input class="text-input" id="name-input" name="name" type="text" maxlength="20" placeholder="Например, Анна" autocomplete="nickname" autocapitalize="words" enterkeyhint="next" required data-account-name>
 
             <form class="entry-block" id="create-form" autocomplete="off" novalidate>
               <label class="field-label" for="room-name-input">Название комнаты <span class="field-optional">необязательно</span></label>

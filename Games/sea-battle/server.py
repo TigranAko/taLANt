@@ -653,6 +653,8 @@ def asset_path(name: str) -> Path:
     return Path(__file__).resolve().with_name(name)
 
 
+ACCOUNT_JS = Path(__file__).resolve().parent.parent / "static" / "account.js"
+
 STATIC_ROUTES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
@@ -1052,6 +1054,11 @@ class SeaApp:
         token = token_raw.strip() if token_raw else None
         try:
             if method in ("GET", "HEAD"):
+                if path == "/static/account.js":
+                    payload = ACCOUNT_JS.read_bytes()
+                    if method == "HEAD":
+                        payload = b""
+                    return 200, "text/javascript; charset=utf-8", payload
                 if path in STATIC_ROUTES:
                     filename, content_type = STATIC_ROUTES[path]
                     payload = asset_path(filename).read_bytes()

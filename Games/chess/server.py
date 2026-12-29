@@ -80,21 +80,26 @@ def http_response(
 def static_response(path: str, method: str) -> bytes:
     parsed = urlsplit(path)
     route = unquote(parsed.path)
-    if route in ("/", "/index.html"):
-        relative = "index.html"
+    if route == "/static/account.js":
+        candidate = (HERE.parent / "static" / "account.js").resolve()
+        if not candidate.is_file():
+            return http_response("404 Not Found", b"Not found")
     else:
-        relative = route.lstrip("/")
-    if not relative or relative.startswith(".") or ".." in Path(relative).parts:
-        return http_response("404 Not Found", b"Not found")
-    candidate = (HERE / relative).resolve()
-    try:
-        candidate.relative_to(HERE)
-    except ValueError:
-        return http_response("404 Not Found", b"Not found")
-    if candidate.is_dir():
-        candidate = candidate / "index.html"
-    if not candidate.is_file():
-        return http_response("404 Not Found", b"Not found")
+        if route in ("/", "/index.html"):
+            relative = "index.html"
+        else:
+            relative = route.lstrip("/")
+        if not relative or relative.startswith(".") or ".." in Path(relative).parts:
+            return http_response("404 Not Found", b"Not found")
+        candidate = (HERE / relative).resolve()
+        try:
+            candidate.relative_to(HERE)
+        except ValueError:
+            return http_response("404 Not Found", b"Not found")
+        if candidate.is_dir():
+            candidate = candidate / "index.html"
+        if not candidate.is_file():
+            return http_response("404 Not Found", b"Not found")
     body = candidate.read_bytes()
     content_type = mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
     if content_type.startswith("text/") or content_type in (
