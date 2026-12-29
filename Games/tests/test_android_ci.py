@@ -80,6 +80,32 @@ class AndroidCiConfigTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, text)
 
+    def test_android_bridge_detects_lan_addresses_via_network_interfaces(self) -> None:
+        text = (
+            ROOT
+            / "android"
+            / "app"
+            / "src"
+            / "main"
+            / "java"
+            / "ru"
+            / "talant"
+            / "gameslan"
+            / "ServerBridge.kt"
+        ).read_text(encoding="utf-8")
+        for marker in (
+            "java.net.Inet4Address",
+            "java.net.NetworkInterface",
+            "NetworkInterface.getNetworkInterfaces()",
+            "isLoopbackAddress",
+            "isLinkLocalAddress",
+            "localLanUrls()",
+            "urls.addAll(localLanUrls())",
+            "lanUrls = ServerBridge.localLanUrls()",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, text)
+
     def test_android_docs_describe_ci_and_secrets(self) -> None:
         text = (ROOT / "android" / "README.md").read_text(encoding="utf-8")
         for marker in (

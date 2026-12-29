@@ -8,6 +8,9 @@ import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.util.Collections
 
 data class ServerStatus(
     val running: Boolean,
@@ -30,7 +33,7 @@ object ServerState {
 fun stoppedStatus(): ServerStatus = ServerStatus(
     running = false,
     localUrl = "http://127.0.0.1:${ServerBridge.PORT}/",
-    lanUrls = emptyList(),
+    lanUrls = ServerBridge.localLanUrls(),
     error = null,
 )
 
@@ -166,6 +169,36 @@ object ServerBridge {
         }
     }
 
+    fun localLanUrls(): List<String> {
+        val urls = mutableListOf<String>()
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
+            for (iface in Collections.list(interfaces)) {
+                if (!iface.isUp || iface.isLoopback) {
+                    continue
+                }
+                val addresses = try {
+                    Collections.list(iface.inetAddresses)
+                } catch (error: Exception) {
+                    Log.w(TAG, "Failed to read addresses of ${iface.name}", error)
+                    continue
+                }
+                for (address in addresses) {
+                    if (
+                        address is Inet4Address &&
+                        !address.isLoopbackAddress &&
+                        !address.isLinkLocalAddress
+                    ) {
+                        urls.add("http://${address.hostAddress}:$PORT/")
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Failed to enumerate local network addresses", error)
+        }
+        return urls.distinct().sorted()
+    }
+
     private fun parseStatus(raw: String): ServerStatus {
         val obj = JSONObject(raw)
         val urls = mutableListOf<String>()
@@ -178,6 +211,7 @@ object ServerBridge {
                 }
             }
         }
+        urls.addAll(localLanUrls())
         val error = if (obj.isNull("error")) {
             null
         } else {
@@ -189,7 +223,7 @@ object ServerBridge {
                 "local_url",
                 obj.optString("url", "http://127.0.0.1:$PORT/"),
             ),
-            lanUrls = urls,
+            lanUrls = urls.distinct().sorted(),
             error = error,
         )
     }
