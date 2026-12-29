@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.coverage
+
+# Source archives (read-only working inputs)
+*.zip
+
+# Runtime data, secrets, and logs
+Games/data/
+.env
+*.log
+
+# OS / editor
+.DS_Store
