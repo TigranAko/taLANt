@@ -71,7 +71,21 @@ function basePath() {
     disconnectText: $("disconnect-text"),
     disconnectLeave: $("disconnect-leave"),
     toast: $("toast"),
+    touchControls: $("touch-controls"),
+    touchStick: $("touch-stick"),
+    touchAim: $("touch-aim"),
+    touchKnob: $("touch-knob"),
+    touchAimKnob: $("touch-aim-knob"),
   };
+
+  function detectTouch() {
+    try {
+      if ((navigator.maxTouchPoints || 0) > 0) return true;
+      return Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    } catch {
+      return false;
+    }
+  }
 
   function safeGet(key) {
     if (window.GamesAccount) return window.GamesAccount.storageGet(key);
@@ -158,6 +172,11 @@ function basePath() {
     keys: new Set(),
     mouseDown: false,
     pointer: { x: 0, y: 0, inside: false },
+    touchEnabled: detectTouch(),
+    touch: {
+      moveX: 0, moveY: 0, aimX: 0, aimY: 0, aimActive: false,
+      resetMove: null, resetAim: null,
+    },
     layout: null,
     view: { width: 1, height: 1, dpr: 1 },
     idleTime: 0,
@@ -673,6 +692,11 @@ function basePath() {
     dom.screenLobby.classList.toggle("hidden", name !== "lobby");
     dom.screenResult.classList.toggle("hidden", name !== "result");
     dom.hud.classList.toggle("hidden", name !== "game");
+    if (dom.touchControls) {
+      const showTouch = Boolean(state.touchEnabled && name === "game");
+      dom.touchControls.classList.toggle("hidden", !showTouch);
+    }
+    if (name !== "game") resetTouchInput();
     if (name === "game") resizeCanvas();
     if (name === "game") updateHud(true);
   }
@@ -688,9 +712,10 @@ function basePath() {
       btn.classList.toggle("active", btn.dataset.mode === lobby.controlMode);
       btn.disabled = !isHost || !canEdit;
     });
-    dom.modeHint.textContent = isHost
+    const touchNote = state.touchEnabled ? " На телефоне работают экранные джойстики." : "";
+    dom.modeHint.textContent = (isHost
       ? (canEdit ? "Вы хост: можно переключить схему для всей комнаты." : "Схема зафиксирована на время матча.")
-      : "Схему управления меняет хост комнаты.";
+      : "Схему управления меняет хост комнаты.") + touchNote;
     renderLobbyMaps();
 
     const players = lobby.players || [];
@@ -853,9 +878,13 @@ function basePath() {
     state.countdownValue = value;
     dom.countdownOverlay.classList.remove("hidden");
     dom.countdownNumber.textContent = String(Math.max(1, value));
-    dom.countdownNote.textContent = state.controlMode === "classic"
-      ? "Классика: WASD/стрелки — движение и поворот, пробел — выстрел"
-      : "Мышь: WASD — движение, курсор — прицел, ЛКМ — выстрел";
+    if (state.touchEnabled) {
+      dom.countdownNote.textContent = "Левый джойстик — движение, правый — прицел и огонь";
+    } else {
+      dom.countdownNote.textContent = state.controlMode === "classic"
+        ? "Классика: WASD/стрелки — движение и поворот, пробел — выстрел"
+        : "Мышь: WASD — движение, курсор — прицел, ЛКМ — выстрел";
+    }
   }
   function hideCountdown() { dom.countdownOverlay.classList.add("hidden"); }
 
@@ -1060,6 +1089,120 @@ function basePath() {
         aim_y: world.y,
       },
     });
+  }
+
+  // ------------------------------------------------------------------
+  // Сенсорное управление: левый джойстик — движение, правый — прицел и огонь
+  // ------------------------------------------------------------------
+  function updateTouchMove(x, y) {
+    const t = state.touch;
+    t.moveX = x;
+    t.moveY = y;
+    for (const action of ["up", "down", "left", "right"]) state.keys.delete(action);
+    if (x < -0.32) state.keys.add("left");
+    if (x > 0.32) state.keys.add("right");
+    if (y < -0.32) state.keys.add("up");
+    if (y > 0.32) state.keys.add("down");
+    if (isGameActive()) sendInput(performance.now(), true);
+  }
+
+  function updateTouchAimPointer() {
+    if (!state.layout) return;
+    const own = state.renderTanks.get(state.playerId) ||
+      (state.latestSnapshot?.tanks || []).find((tank) => tank.id === state.playerId);
+    const wx = own ? own.x : GRID_W / 2;
+    const wy = own ? own.y : GRID_H / 2;
+    const sx = state.layout.ox + wx * state.layout.cell;
+    const sy = state.layout.oy + wy * state.layout.cell;
+    const t = state.touch;
+    const len = Math.hypot(t.aimX, t.aimY);
+    const ax = len > 0.01 ? t.aimX / len : 0;
+    const ay = len > 0.01 ? t.aimY / len : -1;
+    state.pointer.x = sx + ax * 1600;
+    state.pointer.y = sy + ay * 1600;
+    state.pointer.inside = true;
+  }
+
+  function updateTouchAim(x, y) {
+    const t = state.touch;
+    if (Math.abs(x) > 0.03 || Math.abs(y) > 0.03) {
+      t.aimX = x;
+      t.aimY = y;
+    }
+    t.aimActive = true;
+    state.keys.add("fire");
+    updateTouchAimPointer();
+    if (isGameActive()) sendInput(performance.now(), true);
+  }
+
+  function finishTouchAim() {
+    state.touch.aimActive = false;
+    state.keys.delete("fire");
+    if (isGameActive()) sendInput(performance.now(), true);
+  }
+
+  function resetTouchInput() {
+    const t = state.touch;
+    if (t.resetMove) t.resetMove();
+    if (t.resetAim) t.resetAim();
+    t.moveX = 0;
+    t.moveY = 0;
+    t.aimActive = false;
+  }
+
+  function setupTouchControls() {
+    if (!state.touchEnabled || !dom.touchStick || !dom.touchAim) return;
+    document.body.classList.add("touch-ui");
+    const bind = (el, knob, onMove, onEnd) => {
+      const base = el.querySelector(".touch-base");
+      let pointerId = null;
+      const reset = () => {
+        if (pointerId !== null) {
+          try { el.releasePointerCapture(pointerId); } catch { /* захват уже снят */ }
+          pointerId = null;
+        }
+        el.classList.remove("active");
+        knob.style.transform = "translate(-50%, -50%)";
+        onEnd();
+      };
+      const update = (event) => {
+        const rect = base.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        let dx = event.clientX - cx;
+        let dy = event.clientY - cy;
+        const max = rect.width * 0.34;
+        const len = Math.hypot(dx, dy);
+        if (len > max && len > 0) { dx = dx / len * max; dy = dy / len * max; }
+        knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+        const norm = max > 0 ? 1 / max : 0;
+        onMove(dx * norm, dy * norm);
+      };
+      el.addEventListener("pointerdown", (event) => {
+        if (pointerId !== null) return;
+        pointerId = event.pointerId;
+        try { el.setPointerCapture(pointerId); } catch { /* не критично */ }
+        el.classList.add("active");
+        sfx.ensure();
+        update(event);
+        event.preventDefault();
+      });
+      el.addEventListener("pointermove", (event) => {
+        if (pointerId !== event.pointerId) return;
+        update(event);
+        event.preventDefault();
+      });
+      const end = (event) => {
+        if (pointerId === null || event.pointerId !== pointerId) return;
+        reset();
+        event.preventDefault();
+      };
+      el.addEventListener("pointerup", end);
+      el.addEventListener("pointercancel", end);
+      return reset;
+    };
+    state.touch.resetMove = bind(dom.touchStick, dom.touchKnob, updateTouchMove, () => updateTouchMove(0, 0));
+    state.touch.resetAim = bind(dom.touchAim, dom.touchAimKnob, updateTouchAim, finishTouchAim);
   }
 
   // ------------------------------------------------------------------
@@ -2539,6 +2682,7 @@ function basePath() {
     state.layout = computeLayout();
     flushPendingEvents(now);
     drawScene(now);
+    if (state.touch.aimActive) updateTouchAimPointer();
     if (state.screen === "game" && state.stateName === "playing") {
       sendInput(now);
       updateHud();
@@ -2621,7 +2765,8 @@ function basePath() {
       state.keys.add("fire");
       sendInput(performance.now(), true);
     });
-    const stopFire = () => {
+    const stopFire = (event) => {
+      if (event && event.pointerType === "touch" && state.touch.aimActive) return;
       const wasFiring = state.mouseDown || state.keys.has("fire");
       state.mouseDown = false;
       state.keys.delete("fire");
@@ -2632,6 +2777,7 @@ function basePath() {
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", () => {
+      resetTouchInput();
       state.keys.clear();
       state.mouseDown = false;
     });
@@ -2643,6 +2789,7 @@ function basePath() {
     document.addEventListener("pointerdown", () => sfx.ensure(), { once: true });
     document.addEventListener("keydown", () => sfx.ensure(), { once: true });
 
+    setupTouchControls();
     resizeCanvas();
     renderHomeMaps();
     showScreen("home");

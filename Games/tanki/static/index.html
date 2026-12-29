@@ -12,6 +12,17 @@
   <div id="app">
     <canvas id="arena" aria-label="Поле боя"></canvas>
 
+    <div id="touch-controls" class="touch-controls hidden" aria-hidden="true">
+      <div id="touch-stick" class="touch-stick" role="group" aria-label="Движение">
+        <div class="touch-base"><div id="touch-knob" class="touch-knob"></div></div>
+        <span class="touch-label">Движение</span>
+      </div>
+      <div id="touch-aim" class="touch-aim" role="group" aria-label="Прицел и огонь">
+        <div class="touch-base"><div id="touch-aim-knob" class="touch-knob touch-knob-fire"></div></div>
+        <span class="touch-label">Прицел · огонь</span>
+      </div>
+    </div>
+
     <header id="hud" class="hidden">
       <div class="hud-bar">
         <div class="hud-left">

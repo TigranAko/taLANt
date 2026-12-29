@@ -397,6 +397,26 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                         "data-account-name", page[field_start:field_end], game
                     )
 
+    async def test_tanki_mobile_touch_controls_present(self) -> None:
+        status, _, body = await http_get(self.port, "/tanki/")
+        self.assertEqual(status, 200)
+        page = body.decode("utf-8")
+        self.assertIn('id="touch-controls"', page)
+        self.assertIn('id="touch-stick"', page)
+        self.assertIn('id="touch-aim"', page)
+
+        status, _, js = await http_get(self.port, "/tanki/game.js")
+        self.assertEqual(status, 200)
+        script = js.decode("utf-8")
+        self.assertIn("touchEnabled", script)
+        self.assertIn("setupTouchControls", script)
+
+        status, _, css = await http_get(self.port, "/tanki/style.css")
+        self.assertEqual(status, 200)
+        styles = css.decode("utf-8")
+        self.assertIn(".touch-stick", styles)
+        self.assertIn("touch-action: none", styles)
+
     async def test_standalone_game_servers_serve_account_client(self) -> None:
         account_js = (ROOT / "static" / "account.js").read_bytes()
         for game in ("snake", "tanki", "chess"):
