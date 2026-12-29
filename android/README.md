@@ -48,10 +48,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 сгенерируйте wrapper установленным Gradle (`gradle wrapper`). Файл
 `local.properties` с путём к SDK создаётся локально и не коммитится.
 
-> **Важно:** в текущем Termux-окружении репозитория нет `java`, `gradle` и
-> Android SDK (доступен только `adb`), поэтому Gradle-сборка APK и запуск на
-> устройстве здесь **не выполнялись и не проверялись**. Проверка ограничена
-> Python-тестами серверной части и статическим просмотром файлов Android.
+> **Статус проверки:** в текущем Termux-окружении репозитория по-прежнему нет
+> `java`, `gradle` и Android SDK (доступен только `adb`), поэтому локальная
+> Gradle-сборка здесь не запускается. APK собирается в GitHub Actions
+> (`Android CI`), а готовый `app-debug.apk` проверен на реальном устройстве
+> TECNO KG5m (Android 11) через ADB.
 
 ## CI/CD (GitHub Actions)
 
@@ -109,6 +110,12 @@ git push origin v1.0.0
   файловым путям из распакованного `filesDir/games-src` (а не из виртуального
   пути внутри APK).
 - `preBuild` зависит от всех трёх задач.
+
+`ServerBridge.localLanUrls()` определяет LAN-адреса через
+`java.net.NetworkInterface` (активные не-loopback IPv4-интерфейсы, без
+link-local) и объединяет их с `lan_urls` от Python: в Chaquopy на Android
+`socket.gethostname()` не даёт LAN-адрес. Поэтому в интерфейсе отображается
+рабочий адрес вида `http://192.168.0.105:27413/`.
 
 При первом запуске `ServerBridge.extractStaticAssets()` распаковывает
 `assets/games/` в `filesDir/games`, `assets/games-src/` в
@@ -173,7 +180,8 @@ android/
 ## Ограничения MVP
 
 - QR-кода нет: показываются URL/IP текстом.
-- APK не собирался и не проверялся на устройстве в текущем окружении.
+- На устройстве проверено только на TECNO KG5m (Android 11); другие версии
+  Android и прошивки не проверялись.
 - В сборку попадает Python runtime Chaquopy, поэтому APK будет заметно
   больше обычного; сторонние Python-пакеты не добавлялись.
 - WebView открывает только `localhost`/`127.0.0.1`; для других устройств

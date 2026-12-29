@@ -145,7 +145,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 `android-release.yml` по тегам `v*` публикует APK в GitHub Release (подпись —
 через secrets). Подробности, разрешения и ограничения — в
 [`../android/README.md`](../android/README.md). В текущем Termux-окружении без
-Java, Gradle и Android SDK локальная сборка APK не выполнялась.
+Java, Gradle и Android SDK локальная сборка APK не запускается, но APK
+собирается в GitHub Actions и проверен на TECNO KG5m (Android 11).
 
 ## Как устроен общий сервер
 
