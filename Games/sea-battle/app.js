@@ -110,15 +110,38 @@
 
   const storage = {
     get(store, key) {
+      if (store === localStorage && window.GamesAccount) return window.GamesAccount.storageGet(key);
       try { return store.getItem(key); } catch (_) { return null; }
     },
     set(store, key, value) {
+      if (store === localStorage && window.GamesAccount) {
+        window.GamesAccount.storageSet(key, value);
+        return;
+      }
       try { store.setItem(key, value); } catch (_) { /* хранилище может быть недоступно */ }
     },
     remove(store, key) {
+      if (store === localStorage && window.GamesAccount) {
+        window.GamesAccount.storageRemove(key);
+        return;
+      }
       try { store.removeItem(key); } catch (_) { /* хранилище может быть недоступно */ }
     },
   };
+
+  function withAuthToken(body) {
+    const account = window.GamesAccount;
+    if (account && account.isLoggedIn()) {
+      return Object.assign({}, body, { authToken: account.getAuthToken() });
+    }
+    return body;
+  }
+
+  function accountName() {
+    const account = window.GamesAccount;
+    if (account && account.isLoggedIn()) return account.getUsername().slice(0, 20);
+    return '';
+  }
 
   // ---------- Сетевые запросы ----------
 
@@ -360,6 +383,8 @@
   }
 
   function readPlayerName() {
+    const fromAccount = accountName();
+    if (fromAccount) return fromAccount;
     const name = el.nameInput.value.trim().replace(/\s+/g, ' ');
     if (!name) {
       showEntryMessage('Введите имя игрока.', 'error');
@@ -403,7 +428,7 @@
       try {
         result = await api('join', {
           method: 'POST',
-          body: table ? { name, table } : { name },
+          body: withAuthToken(table ? { name, table } : { name }),
           token: savedToken || null,
         });
       } catch (err) {
@@ -412,7 +437,7 @@
         if (err && err.status === 404 && table) {
           result = await api('join', {
             method: 'POST',
-            body: { name },
+            body: withAuthToken({ name }),
             token: savedToken || null,
           });
         } else {
@@ -445,7 +470,7 @@
     try {
       const result = await api('create', {
         method: 'POST',
-        body: roomName ? { name, roomName } : { name },
+        body: withAuthToken(roomName ? { name, roomName } : { name }),
       });
       startSession(result.token, result.state);
     } catch (err) {
@@ -466,7 +491,7 @@
     try {
       const result = await api('join', {
         method: 'POST',
-        body: { name, code },
+        body: withAuthToken({ name, code }),
       });
       startSession(result.token, result.state);
     } catch (err) {
@@ -615,7 +640,7 @@
     try {
       const result = await api('join', {
         method: 'POST',
-        body: { name: savedName || 'Игрок' },
+        body: withAuthToken({ name: accountName() || savedName || 'Игрок' }),
         token: savedToken,
       });
       startSession(result.token, result.state);
@@ -1690,7 +1715,7 @@
     bindEvents();
     loadServerInfo();
 
-    const savedName = storage.get(localStorage, NAME_KEY) || '';
+    const savedName = accountName() || storage.get(localStorage, NAME_KEY) || '';
     const savedToken = storage.get(sessionStorage, TOKEN_KEY);
     el.nameInput.value = savedName;
     const linkCode = requestedTable();
