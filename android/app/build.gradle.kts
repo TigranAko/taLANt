@@ -9,6 +9,8 @@ plugins {
 val gamesDir = rootProject.projectDir.parentFile.resolve("Games")
 val generatedPythonDir = layout.buildDirectory.dir("generated/chaquopy/python")
 val generatedAssetsDir = layout.buildDirectory.dir("generated/gamesAssets")
+val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val hasReleaseKeystore = !releaseKeystorePath.isNullOrBlank()
 
 val preparePythonSources by tasks.registering(Sync::class) {
     group = "build"
@@ -108,6 +110,17 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            if (hasReleaseKeystore) {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -115,6 +128,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

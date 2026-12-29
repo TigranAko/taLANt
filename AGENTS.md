@@ -43,6 +43,11 @@
   WebView-портал, foreground service с WakeLock/WifiLock, Gradle-задачи
   копируют runtime-файлы из `Games/` без дублирования исходников;
   документация — `android/README.md`.
+- `.github/workflows/android-ci.yml` — CI-сборка debug APK и upload artifact;
+  `.github/workflows/android-release.yml` — сборка APK по тегам `v*` и
+  публикация в GitHub Release (подписанный release APK при наличии secrets
+  `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
 
 ## 3. Запуск и тесты
 
@@ -67,7 +72,9 @@ cd android && gradle :app:assembleDebug
   Android SDK: в этом случае явно фиксируй ограничение и не выдумывай успешную
   сборку. Python-тесты (`Games/tests/test_android_integration.py`) проверяют
   серверную подготовку: `GAMES_STATIC_ROOT`, перенос `record.json`,
-  `ServerController` и `android_bridge`.
+  `ServerController` и `android_bridge`; `Games/tests/test_android_ci.py`
+  проверяет наличие и ключевые шаги Android CI/CD workflow, signing-конфиг и
+  документацию. Реальную сборку APK проверяет GitHub Actions после push.
 
 - Точечный тест: добавь `-p 'test_simulation.py' -v` и запускай из папки нужной игры.
 - Шахматный движок проверяется в браузере на `/chess/tests/perft.html` (или локально из `Games/chess/`).

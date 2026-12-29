@@ -53,6 +53,43 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 > устройстве здесь **не выполнялись и не проверялись**. Проверка ограничена
 > Python-тестами серверной части и статическим просмотром файлов Android.
 
+## CI/CD (GitHub Actions)
+
+В репозитории два workflow:
+
+- `.github/workflows/android-ci.yml` — запускается на `pull_request` и `push` в
+  `main` при изменениях в `android/**`, `Games/**` или самом workflow, а также
+  вручную (`workflow_dispatch`). Ставит JDK 17, Python 3.10, Android SDK 34,
+  Gradle 8.7, собирает `gradle :app:assembleDebug` и публикует artifact
+  `games-lan-debug-apk` с файлом `app-debug.apk`.
+- `.github/workflows/android-release.yml` — запускается на теги `v*`
+  (например `v1.0.0`) и вручную. Всегда собирает debug APK, а при заданных
+  secrets декодирует keystore и собирает подписанный `assembleRelease`. APK
+  загружаются artifact `games-lan-apk`; для тега они дополнительно
+  прикрепляются к GitHub Release (`games-lan-debug.apk` и, если есть подпись,
+  `games-lan-release.apk`).
+
+Secrets для подписанного release APK:
+
+| Secret | Назначение |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | release-keystore в base64 (`base64 -w0 release.keystore`) |
+| `ANDROID_KEYSTORE_PASSWORD` | пароль keystore |
+| `ANDROID_KEY_ALIAS` | имя ключа |
+| `ANDROID_KEY_PASSWORD` | пароль ключа |
+
+Если секреты не заданы, release-workflow не падает: собирается и публикуется
+только debug APK. Для выпуска версии:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Сборка выполняется на GitHub-hosted раннере с интернетом (Chaquopy скачивает
+встроенный CPython). Локально в Termux workflow не запускается; результат
+нужно смотреть во вкладке Actions после push.
+
 ## Как устроена сборка
 
 Задачи в `app/build.gradle.kts`:
