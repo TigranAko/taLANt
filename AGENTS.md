@@ -49,8 +49,10 @@ cd Games/sea-battle && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s
 
 - Точечный тест: добавь `-p 'test_simulation.py' -v` и запускай из папки нужной игры.
 - Шахматный движок проверяется в браузере на `/chess/tests/perft.html` (или локально из `Games/chess/`).
-- Отдельных автотестов для `Games/auth.py`, `Games/chess/server.py` и `Games/static/account.js`
-  пока нет. При изменении этих модулей сначала добавь тесты.
+- `Games/auth.py` покрыт `Games/tests/test_auth.py`; интеграция шлюза, аккаунтов,
+  клиентов и WebSocket-токенов — в `Games/tests/test_gateway.py`. Для `Games/chess/server.py`
+  и логики `Games/static/account.js` отдельных юнит-тестов пока нет — при изменении
+  сначала добавь тесты.
 - Тесты могут создавать `Games/data/` (SQLite и `jwt_secret.key`). Это runtime-данные:
   они в `.gitignore`, их нельзя коммитить и нельзя удалять без явной просьбы.
 
