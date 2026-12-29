@@ -46,6 +46,16 @@
   const SAVE_KEY = 'solitaire_save_v1';
   const SAVE_VERSION = 1;
   const MAX_UNDO = 300;
+  const account = window.GamesAccount;
+
+  function storageGet(key) {
+    if (account) return account.storageGet(key);
+    try { return localStorage.getItem(key); } catch (_) { return null; }
+  }
+  function storageSet(key, value) {
+    if (account) { account.storageSet(key, value); return; }
+    try { localStorage.setItem(key, value); } catch (_) { /* localStorage может быть недоступен */ }
+  }
 
   const cardEls = new Map(); // id карты -> DOM-элемент
   let L = null;              // текущая раскладка (пиксели)
@@ -538,7 +548,8 @@
           gameId: state.gameId || 0,
         },
       };
-      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+      storageSet(SAVE_KEY, JSON.stringify(data));
+      if (account) account.queueGameSave('solitaire');
     } catch (_) { /* localStorage может быть недоступен */ }
   }
 
@@ -612,7 +623,7 @@
   function loadState() {
     let raw;
     try {
-      const text = localStorage.getItem(SAVE_KEY);
+      const text = storageGet(SAVE_KEY);
       if (!text) return false;
       raw = JSON.parse(text);
     } catch (_) { return false; }
@@ -943,6 +954,7 @@
 
   // -------------------------------------------------------------- запуск
   function init() {
+    if (account) account.registerGameSync('solitaire', [SAVE_KEY]);
     buildCards();
 
     newBtn.addEventListener('click', newGame);
