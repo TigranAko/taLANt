@@ -12,4 +12,11 @@
     <string name="notification_channel_description">Уведомление о работе локального игрового сервера</string>
     <string name="notification_starting">Запуск локального сервера…</string>
     <string name="notification_running">Сервер работает</string>
+    <string name="show_qr">QR-код</string>
+    <string name="qr_dialog_title">Подключение по QR-коду</string>
+    <string name="qr_dialog_hint">Наведите камеру телефона на код, чтобы открыть игры в браузере</string>
+    <string name="qr_code_description">QR-код с LAN-адресом сервера</string>
+    <string name="qr_url_label">Адрес: %1$s</string>
+    <string name="qr_unavailable">QR-код недоступен: сервер остановлен или LAN-адрес ещё не определён</string>
+    <string name="close">Закрыть</string>
 </resources>

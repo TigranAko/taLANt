@@ -12,6 +12,11 @@
 - WebView с JavaScript и DOM Storage, загружающий локальный портал;
 - показ локального и LAN-адресов (например `http://192.168.1.100:27413/`),
   чтобы другие устройства в той же Wi‑Fi-сети открыли игры в своём браузере;
+- кнопка «QR-код»: при запущенном сервере открывает адаптивный диалог с QR-кодом
+  на первый LAN-адрес (`ServerStatus.lanUrls.firstOrNull()`) и подписью URL,
+  чтобы быстро открыть портал на другом телефоне. QR-генератор написан на чистом
+  Kotlin (byte mode, Reed-Solomon ECC уровня M, версии 1–10, выбор маски, quiet
+  zone), без сторонних библиотек и новых зависимостей;
 - foreground service с постоянным уведомлением, `Partial WakeLock` и
   `WifiLock`; при остановке и уничтожении сервиса ресурсы освобождаются;
 - запрос разрешения `POST_NOTIFICATIONS` на Android 13+;
@@ -60,7 +65,7 @@ release-сборка требует одновременно `ANDROID_KEYSTORE_P
 > **Статус проверки:** в текущем Termux-окружении репозитория по-прежнему нет
 > `java`, `gradle` и Android SDK (доступен только `adb`), поэтому локальная
 > Gradle-сборка здесь не запускается. APK собирается в GitHub Actions
-> (`Android CI`), а готовый APK проверен на реальном устройстве
+> (`Android CI`), а готовый APK и QR-диалог проверяются на реальном устройстве
 > TECNO KG5m (Android 11) через ADB.
 
 ## CI/CD (GitHub Actions)
@@ -188,16 +193,20 @@ android/
         ├── java/ru/talant/gameslan/
         │   ├── MainActivity.kt
         │   ├── GameServerService.kt
+        │   ├── QrCodeGenerator.kt
         │   └── ServerBridge.kt
         └── res/
             ├── layout/activity_main.xml
+            ├── layout/dialog_qr.xml
             ├── values/{strings,colors,themes}.xml
             ├── xml/network_security_config.xml
-            └── drawable/{ic_launcher,ic_notification}.xml
+            └── drawable/{ic_launcher,ic_notification,bg_dialog}.xml
 ```
 
 ## Ограничения MVP
 
+- QR-код поддерживает только byte mode, ECC уровня M и версии 1–10 (до 213
+  байт UTF-8 — с запасом для LAN-URL вида `http://192.168.0.105:27413/`).
 - На устройстве проверено только на TECNO KG5m (Android 11); другие версии
   Android и прошивки не проверялись.
 - В сборку попадает Python runtime Chaquopy, поэтому APK будет заметно

@@ -2,19 +2,26 @@ package ru.talant.gameslan
 
 import android.Manifest
 import android.app.Activity
+import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Gravity
+import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
@@ -22,7 +29,9 @@ class MainActivity : Activity() {
     private lateinit var urlView: TextView
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
+    private lateinit var qrButton: Button
     private var loadedUrl: String? = null
+    private var qrDialog: Dialog? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val refreshTask = object : Runnable {
@@ -41,6 +50,7 @@ class MainActivity : Activity() {
         urlView = findViewById(R.id.url_view)
         startButton = findViewById(R.id.start_button)
         stopButton = findViewById(R.id.stop_button)
+        qrButton = findViewById(R.id.qr_button)
 
         val settings = webView.settings
         settings.javaScriptEnabled = true
@@ -56,6 +66,9 @@ class MainActivity : Activity() {
         }
         stopButton.setOnClickListener {
             stopServer()
+        }
+        qrButton.setOnClickListener {
+            showQrDialog()
         }
 
         Thread {
@@ -81,8 +94,20 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(refreshTask)
+        qrDialog?.dismiss()
+        qrDialog = null
         webView.destroy()
         super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (qrDialog?.isShowing == true) {
+            val previous = qrDialog
+            qrDialog = null
+            previous?.dismiss()
+            showQrDialog()
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -168,6 +193,7 @@ class MainActivity : Activity() {
         }
         startButton.isEnabled = !ServerState.busy && !status.running
         stopButton.isEnabled = !ServerState.busy && status.running
+        qrButton.isEnabled = status.running && status.lanUrls.isNotEmpty()
         if (!status.running) {
             loadedUrl = null
         } else if (loadedUrl != status.localUrl) {
@@ -175,6 +201,60 @@ class MainActivity : Activity() {
             webView.loadUrl(status.localUrl)
         }
     }
+
+    private fun showQrDialog() {
+        val status = ServerState.status
+        val url = status.lanUrls.firstOrNull()
+        if (!status.running || url == null) {
+            Toast.makeText(this, R.string.qr_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val previous = qrDialog
+        qrDialog = null
+        previous?.dismiss()
+
+        val dialog = Dialog(this)
+        dialog.setContentView(R.layout.dialog_qr)
+        val metrics = resources.displayMetrics
+        val dialogWidth = minOf((metrics.widthPixels * 0.92f).toInt(), dp(480))
+        val qrSize = maxOf(
+            dp(96),
+            minOf(
+                (dialogWidth * 0.86f).toInt(),
+                (metrics.heightPixels * 0.45f).toInt(),
+            ),
+        )
+        val qrImage = dialog.findViewById<ImageView>(R.id.qr_image)
+        val qrBitmap = QrCodeGenerator.renderBitmap(url, qrSize)
+        qrImage.setImageBitmap(qrBitmap)
+        qrImage.contentDescription = getString(R.string.qr_code_description)
+        qrImage.layoutParams = LinearLayout.LayoutParams(
+            qrBitmap.width,
+            qrBitmap.height,
+        ).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        val dialogUrlView = dialog.findViewById<TextView>(R.id.qr_url)
+        dialogUrlView.text = getString(R.string.qr_url_label, url)
+        dialog.findViewById<Button>(R.id.qr_close_button).setOnClickListener {
+            dialog.dismiss()
+        }
+        dialog.setOnDismissListener {
+            if (qrDialog === dialog) {
+                qrDialog = null
+            }
+        }
+        qrDialog = dialog
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(dialogWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.CENTER)
+        }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val TAG = "MainActivity"
