@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Игры по локальной сети</string>
+    <string name="start_server">Запустить</string>
+    <string name="stop_server">Остановить</string>
+    <string name="server_title">Игры по локальной сети</string>
+    <string name="server_stopped">Сервер остановлен</string>
+    <string name="server_starting">Запускаем сервер…</string>
+    <string name="server_stopping">Останавливаем сервер…</string>
+    <string name="server_running">Сервер запущен</string>
+    <string name="notification_channel_name">Сервер игр</string>
+    <string name="notification_channel_description">Уведомление о работе локального игрового сервера</string>
+    <string name="notification_starting">Запуск локального сервера…</string>
+    <string name="notification_running">Сервер работает</string>
+</resources>

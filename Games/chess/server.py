@@ -15,6 +15,7 @@ import base64
 import hashlib
 import json
 import mimetypes
+import os
 import secrets
 import struct
 import time
@@ -23,6 +24,18 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
+STATIC_ROOT_OVERRIDE: Path | None = None
+
+
+def _static_root() -> Path:
+    if STATIC_ROOT_OVERRIDE is not None:
+        return Path(STATIC_ROOT_OVERRIDE)
+    env_root = os.environ.get("GAMES_STATIC_ROOT")
+    if env_root:
+        return Path(env_root).resolve()
+    return HERE.parent
+
+
 MAX_FRAME = 64 * 1024
 MAX_MESSAGE = 16 * 1024
 MAX_ROOMS = 128
@@ -80,8 +93,9 @@ def http_response(
 def static_response(path: str, method: str) -> bytes:
     parsed = urlsplit(path)
     route = unquote(parsed.path)
+    root = _static_root()
     if route == "/static/account.js":
-        candidate = (HERE.parent / "static" / "account.js").resolve()
+        candidate = (root / "static" / "account.js").resolve()
         if not candidate.is_file():
             return http_response("404 Not Found", b"Not found")
     else:
@@ -91,9 +105,10 @@ def static_response(path: str, method: str) -> bytes:
             relative = route.lstrip("/")
         if not relative or relative.startswith(".") or ".." in Path(relative).parts:
             return http_response("404 Not Found", b"Not found")
-        candidate = (HERE / relative).resolve()
+        chess_dir = (root / "chess").resolve()
+        candidate = (chess_dir / relative).resolve()
         try:
-            candidate.relative_to(HERE)
+            candidate.relative_to(chess_dir)
         except ValueError:
             return http_response("404 Not Found", b"Not found")
         if candidate.is_dir():

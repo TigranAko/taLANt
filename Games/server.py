@@ -17,8 +17,10 @@ import asyncio
 import importlib.util
 import json
 import mimetypes
+import os
 import socket
 import sys
+import threading
 import time
 from http import HTTPStatus
 from pathlib import Path
@@ -30,12 +32,13 @@ from auth import Accounts, AuthError
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
 
-GAMES = {
-    "snake": HERE / "snake-survival",
-    "tanki": HERE / "tanki",
-    "sea-battle": HERE / "sea-battle",
-    "chess": HERE / "chess",
+GAME_DIRS = {
+    "snake": "snake-survival",
+    "tanki": "tanki",
+    "sea-battle": "sea-battle",
+    "chess": "chess",
 }
+GAMES = {name: HERE / folder for name, folder in GAME_DIRS.items()}
 GAME_TITLES = {
     "snake": "Змейка: выживание",
     "tanki": "Танчики",
@@ -63,6 +66,56 @@ SOLO_GAMES = {
     },
 }
 SUBWAY_RECORD = HERE / "subway-runner" / "record.json"
+
+
+def resolve_static_root(static_root: Path | str | None = None) -> Path:
+    """Корень статики: явный путь, GAMES_STATIC_ROOT или папка Games."""
+    if static_root is not None:
+        return Path(static_root).resolve()
+    env_root = os.environ.get("GAMES_STATIC_ROOT")
+    if env_root:
+        return Path(env_root).resolve()
+    return HERE
+
+
+def resolve_source_root(source_root: Path | str | None = None) -> Path:
+    """Корень Python-исходников игр: явный путь, GAMES_SOURCE_ROOT или Games."""
+    if source_root is not None:
+        return Path(source_root).resolve()
+    env_root = os.environ.get("GAMES_SOURCE_ROOT")
+    if env_root:
+        return Path(env_root).resolve()
+    return HERE
+
+
+def resolve_data_dir(data_dir: Path | str | None = None) -> tuple[Path, bool]:
+    """Каталог данных и признак того, что он переопределён."""
+    if data_dir is not None:
+        return Path(data_dir), True
+    env_dir = os.environ.get("GAMES_DATA_DIR")
+    if env_dir:
+        return Path(env_dir), True
+    return HERE / "data", False
+
+
+def solo_games_for(static_root: Path) -> dict[str, dict[str, Any]]:
+    return {
+        "solitaire": {
+            "title": "Косынка",
+            "dir": static_root / "solitaire-web",
+            "description": "Классический пасьянс",
+        },
+        "hill-climb": {
+            "title": "Hill Climb Racing",
+            "dir": static_root / "hill-climb",
+            "description": "Аркадные гонки по холмам",
+        },
+        "subway-runner": {
+            "title": "Subway Runner",
+            "dir": static_root / "subway-runner",
+            "description": "Бесконечный раннер",
+        },
+    }
 
 
 def log(message: str) -> None:
@@ -103,8 +156,10 @@ def load_module(
     return module
 
 
-def load_game(name: str) -> Any:
-    folder = GAMES[name]
+def load_game(
+    name: str, source_root: Path | str | None = None
+) -> Any:
+    folder = resolve_source_root(source_root) / GAME_DIRS[name]
     if name == "sea-battle":
         return load_module("lan_sea_battle_server", folder / "server.py")
     if name == "chess":
@@ -145,6 +200,7 @@ def read_best_score(path: Path) -> int:
 
 def write_best_score(path: Path, value: Any) -> int:
     best = max(0, min(10**9, int(value)))
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps({"best": best}, ensure_ascii=False), encoding="utf-8"
     )
@@ -172,7 +228,9 @@ def http_response(
     return data + (body if include_body else b"")
 
 
-def static_response(path: str, method: str) -> bytes:
+def static_response(
+    path: str, method: str, static_root: Path | str | None = None
+) -> bytes:
     parsed = urlsplit(path)
     route = unquote(parsed.path)
     if route in ("/", "/index.html"):
@@ -183,9 +241,10 @@ def static_response(path: str, method: str) -> bytes:
         relative = route.lstrip("/")
     if not relative or relative.startswith(".") or ".." in Path(relative).parts:
         return http_response("404 Not Found", b"Not found")
-    candidate = (STATIC / relative).resolve()
+    static_dir = (resolve_static_root(static_root) / "static").resolve()
+    candidate = (static_dir / relative).resolve()
     try:
-        candidate.relative_to(STATIC.resolve())
+        candidate.relative_to(static_dir)
     except ValueError:
         return http_response("404 Not Found", b"Not found")
     if not candidate.is_file():
@@ -200,9 +259,14 @@ def static_response(path: str, method: str) -> bytes:
     return http_response("200 OK", body, content_type, include_body=method != "HEAD")
 
 
-def solo_static_response(slug: str, target: str, method: str) -> bytes:
+def solo_static_response(
+    slug: str,
+    target: str,
+    method: str,
+    solo_games: dict[str, dict[str, Any]] | None = None,
+) -> bytes:
     """Отдаёт файл одиночной игры из её папки (только GET/HEAD)."""
-    info = SOLO_GAMES[slug]
+    info = (solo_games or SOLO_GAMES)[slug]
     root = info["dir"].resolve()
     route = unquote(urlsplit(target).path)
     relative = route[len(f"/{slug}"):].lstrip("/") or "index.html"
@@ -281,16 +345,33 @@ class Gateway:
     MAX_BODY = 64 * 1024
     MAX_AUTH_BODY = 128 * 1024
 
-    def __init__(self, data_dir: Path | str | None = None) -> None:
+    def __init__(
+        self,
+        data_dir: Path | str | None = None,
+        static_root: Path | str | None = None,
+        record_path: Path | str | None = None,
+        source_root: Path | str | None = None,
+    ) -> None:
         self.hubs: dict[str, Any] = {}
         self.modules: dict[str, Any] = {}
         self.sea_app: Any = None
-        self.record_path: Path = SUBWAY_RECORD
-        self.accounts = Accounts(data_dir=data_dir)
+        self.static_root = resolve_static_root(static_root)
+        self.source_root = resolve_source_root(source_root)
+        resolved_data_dir, custom_data_dir = resolve_data_dir(data_dir)
+        self.solo_games = solo_games_for(self.static_root)
+        if record_path is not None:
+            self.record_path = Path(record_path)
+        elif custom_data_dir:
+            self.record_path = resolved_data_dir / "subway-record.json"
+        else:
+            self.record_path = SUBWAY_RECORD
+        self.accounts = Accounts(data_dir=resolved_data_dir)
 
     def load(self) -> None:
         for name in GAMES:
-            module = load_game(name)
+            module = load_game(name, self.source_root)
+            if hasattr(module, "STATIC_ROOT_OVERRIDE"):
+                module.STATIC_ROOT_OVERRIDE = self.static_root
             self.modules[name] = module
             if name == "sea-battle":
                 self.sea_app = module.SeaApp()
@@ -302,7 +383,7 @@ class Gateway:
             hub.start()
             self.hubs[name] = hub
             log(f"Игра «{GAME_TITLES[name]}» подключена на /{name}/")
-        for name, info in SOLO_GAMES.items():
+        for name, info in self.solo_games.items():
             log(f"Одиночная игра «{info['title']}» доступна на /{name}/")
 
     def set_port(self, port: int) -> None:
@@ -338,7 +419,7 @@ class Gateway:
                 "rooms": stats["tables"],
                 "players": stats["players"],
             }
-        for name, info in SOLO_GAMES.items():
+        for name, info in self.solo_games.items():
             games[name] = {
                 "title": info["title"],
                 "url": f"/{name}/",
@@ -651,7 +732,7 @@ class Gateway:
                 payload = json.dumps(
                     {
                         "ok": True,
-                        "games": sorted([*self.modules, *SOLO_GAMES]),
+                        "games": sorted([*self.modules, *self.solo_games]),
                     },
                     separators=(",", ":"),
                 ).encode()
@@ -673,7 +754,7 @@ class Gateway:
                 await self._handle_api(reader, writer, method, target, headers)
                 return
             if route == "/favicon.ico":
-                icon = STATIC / "favicon.ico"
+                icon = self.static_root / "static" / "favicon.ico"
                 if icon.is_file():
                     writer.write(
                         http_response("200 OK", icon.read_bytes(), "image/x-icon")
@@ -684,7 +765,7 @@ class Gateway:
                 return
 
             solo = route.split("/", 2)[1] if route.startswith("/") else ""
-            if solo in SOLO_GAMES:
+            if solo in self.solo_games:
                 if route == f"/{solo}":
                     writer.write(
                         http_response(
@@ -703,7 +784,11 @@ class Gateway:
                         http_response("405 Method Not Allowed", b"Only GET is allowed")
                     )
                 else:
-                    writer.write(solo_static_response(solo, target, method))
+                    writer.write(
+                        solo_static_response(
+                            solo, target, method, self.solo_games
+                        )
+                    )
                 await writer.drain()
                 return
 
@@ -743,7 +828,9 @@ class Gateway:
                     http_response("405 Method Not Allowed", b"Only GET is allowed")
                 )
             else:
-                writer.write(static_response(target, method))
+                writer.write(
+                    static_response(target, method, self.static_root)
+                )
             await writer.drain()
         except (ConnectionError, OSError, asyncio.CancelledError):
             pass
@@ -792,7 +879,7 @@ async def run_server(host: str, port: int) -> None:
     log(f"Танчики:     http://localhost:{actual_port}/tanki/")
     log(f"Морской бой: http://localhost:{actual_port}/sea-battle/")
     log(f"Шахматы:     http://localhost:{actual_port}/chess/")
-    for name, info in SOLO_GAMES.items():
+    for name, info in gateway.solo_games.items():
         log(f"{info['title']}: http://localhost:{actual_port}/{name}/")
     loopback_only = host in ("localhost", "::1") or host.startswith("127.")
     if loopback_only:
@@ -816,6 +903,199 @@ async def run_server(host: str, port: int) -> None:
         server.close()
         await server.wait_closed()
         await gateway.stop()
+
+
+class ServerController:
+    """Управляемый запуск и остановка сервера в фоновом потоке.
+
+    Используется Android-обёрткой через Chaquopy, но работает и в обычном
+    Python. CLI ``python3 server.py`` продолжает работать как раньше.
+    """
+
+    def __init__(
+        self,
+        host: str = "0.0.0.0",
+        port: int = 27413,
+        data_dir: Path | str | None = None,
+        static_root: Path | str | None = None,
+        record_path: Path | str | None = None,
+        source_root: Path | str | None = None,
+    ) -> None:
+        self.host = host
+        self.port = int(port)
+        self.data_dir = data_dir
+        self.static_root = static_root
+        self.record_path = record_path
+        self.source_root = source_root
+        self._lock = threading.RLock()
+        self._ready = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._server: asyncio.AbstractServer | None = None
+        self._gateway: Gateway | None = None
+        self._error: BaseException | None = None
+        self._actual_port = self.port
+        self._stop_requested = False
+
+    def _local_url(self, port: int) -> str:
+        host = self.host
+        if host in ("0.0.0.0", "::", ""):
+            host = "127.0.0.1"
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        return f"http://{host}:{port}/"
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            running = bool(
+                self._thread is not None
+                and self._thread.is_alive()
+                and self._server is not None
+                and self._error is None
+                and not self._stop_requested
+            )
+            port = self._actual_port if running else self.port
+            host = self.host
+            error = str(self._error) if self._error is not None else None
+        addresses = lan_addresses()
+        return {
+            "ok": True,
+            "running": running,
+            "host": host,
+            "port": port,
+            "url": self._local_url(port),
+            "local_url": self._local_url(port),
+            "addresses": addresses,
+            "lan_urls": [f"http://{ip}:{port}/" for ip in addresses],
+            "error": error,
+        }
+
+    def start(self, timeout: float = 15.0) -> dict[str, Any]:
+        with self._lock:
+            if (
+                self._thread is not None
+                and self._thread.is_alive()
+                and self._server is not None
+                and self._error is None
+                and not self._stop_requested
+            ):
+                return self.status()
+            self._ready.clear()
+            self._error = None
+            self._stop_requested = False
+            self._actual_port = self.port
+            thread = threading.Thread(
+                target=self._run,
+                name="games-lan-server",
+                daemon=True,
+            )
+            self._thread = thread
+            thread.start()
+        if not self._ready.wait(timeout):
+            self.stop(timeout=5.0)
+            raise RuntimeError("Сервер не запустился вовремя")
+        with self._lock:
+            error = self._error
+        if error is not None:
+            thread.join(timeout=5.0)
+            raise RuntimeError(f"Не удалось запустить сервер: {error}") from error
+        return self.status()
+
+    def stop(self, timeout: float = 15.0) -> None:
+        with self._lock:
+            thread = self._thread
+            loop = self._loop
+            self._stop_requested = True
+        if thread is None:
+            return
+        if loop is not None:
+            try:
+                loop.call_soon_threadsafe(loop.stop)
+            except RuntimeError:
+                pass
+        if thread is not threading.current_thread():
+            thread.join(timeout)
+            if thread.is_alive():
+                raise TimeoutError("Не удалось остановить сервер вовремя")
+        with self._lock:
+            if self._thread is thread and not thread.is_alive():
+                self._thread = None
+
+    def _run(self) -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        with self._lock:
+            self._loop = loop
+        gateway: Gateway | None = None
+        server: asyncio.AbstractServer | None = None
+        try:
+            gateway = Gateway(
+                data_dir=self.data_dir,
+                static_root=self.static_root,
+                record_path=self.record_path,
+                source_root=self.source_root,
+            )
+
+            async def _prepare_server() -> asyncio.AbstractServer:
+                gateway.load()
+                return await asyncio.start_server(
+                    gateway.handle_connection, self.host, self.port
+                )
+
+            server = loop.run_until_complete(_prepare_server())
+            actual_port = (
+                server.sockets[0].getsockname()[1]
+                if server.sockets
+                else self.port
+            )
+            gateway.set_port(actual_port)
+            with self._lock:
+                if self._stop_requested:
+                    raise RuntimeError("Запуск отменён")
+                self._gateway = gateway
+                self._server = server
+                self._actual_port = actual_port
+            self._ready.set()
+            loop.run_forever()
+        except BaseException as exc:  # noqa: BLE001
+            with self._lock:
+                self._error = exc
+            self._ready.set()
+        finally:
+            with self._lock:
+                self._server = None
+                self._gateway = None
+                self._loop = None
+                self._thread = None
+            if server is not None:
+                try:
+                    server.close()
+                    loop.run_until_complete(server.wait_closed())
+                except Exception:  # noqa: BLE001
+                    pass
+            if gateway is not None:
+                try:
+                    loop.run_until_complete(gateway.stop())
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                pending = [
+                    task
+                    for task in asyncio.all_tasks(loop)
+                    if not task.done()
+                ]
+                for task in pending:
+                    task.cancel()
+                if pending:
+                    loop.run_until_complete(
+                        asyncio.gather(*pending, return_exceptions=True)
+                    )
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                loop.close()
+            finally:
+                asyncio.set_event_loop(None)
 
 
 def main() -> None:
