@@ -67,6 +67,19 @@ class AndroidCiConfigTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, text)
 
+    def test_gradle_declares_generated_source_dependencies(self) -> None:
+        text = (ROOT / "android" / "app" / "build.gradle.kts").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            'endsWith("PythonSources")',
+            "dependsOn(preparePythonSources)",
+            'endsWith("Assets")',
+            "dependsOn(prepareGameAssets, preparePythonAssets)",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, text)
+
     def test_android_docs_describe_ci_and_secrets(self) -> None:
         text = (ROOT / "android" / "README.md").read_text(encoding="utf-8")
         for marker in (

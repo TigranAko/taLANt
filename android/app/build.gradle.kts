@@ -94,6 +94,18 @@ tasks.named("preBuild") {
     dependsOn(preparePythonSources, prepareGameAssets, preparePythonAssets)
 }
 
+tasks.matching {
+    it.name.startsWith("merge") && it.name.endsWith("PythonSources")
+}.configureEach {
+    dependsOn(preparePythonSources)
+}
+
+tasks.matching {
+    it.name.startsWith("merge") && it.name.endsWith("Assets")
+}.configureEach {
+    dependsOn(prepareGameAssets, preparePythonAssets)
+}
+
 android {
     namespace = "ru.talant.gameslan"
     compileSdk = 34
