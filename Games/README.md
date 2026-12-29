@@ -81,7 +81,8 @@ journalctl --user -u games-lan -n 50 --no-pager
   Прогресс хранится в `localStorage` и синхронизируется с аккаунтом.
 - **`/subway-runner/` — Subway Runner.** Бесконечный раннер по ночному Еревану:
   три полосы, поезда, барьеры, монеты, бонусы и растущая скорость. Рекорд
-  хранится в `localStorage` и в `subway-runner/record.json` через
+  хранится в `localStorage` и в `subway-runner/record.json` (при заданном
+  `GAMES_DATA_DIR` — в `subway-record.json` внутри этого каталога) через
   `GET/POST /subway-runner/api/record`, а прогресс синхронизируется с аккаунтом.
 
 ## С телефона
@@ -116,12 +117,33 @@ journalctl --user -u games-lan -n 50 --no-pager
 
 Аккаунты и прогресс хранятся в `Games/data/` (SQLite и секрет JWT). Каталог
 данных можно переопределить через `GAMES_DATA_DIR`, а секрет — через
-`GAMES_JWT_SECRET`. API: `/api/auth/register`, `/api/auth/login`,
-`/api/auth/me`, `/api/auth/logout`.
+`GAMES_JWT_SECRET`. Корень статики и папок игр можно переопределить через
+`GAMES_STATIC_ROOT`, а каталог Python-исходников игр — через
+`GAMES_SOURCE_ROOT` (например, для распакованных assets Android-приложения).
+API: `/api/auth/register`, `/api/auth/login`, `/api/auth/me`,
+`/api/auth/logout`.
 
 Сетевые игры можно по-прежнему запустить и по отдельности:
 `cd snake-survival && python3 server.py` или `cd tanki && python3 server.py`.
 Тогда каждая займёт свой порт (по умолчанию 27413).
+
+## Android-приложение (Chaquopy)
+
+В папке `android/` лежит отдельная Android-обёртка на Kotlin + Chaquopy 17.2:
+она запускает этот же `server.py` внутри APK, открывает портал в WebView и
+показывает LAN-адрес. Исходники игр не дублируются — Gradle-задачи при сборке
+копируют нужные Python- и статические файлы из `Games/`.
+
+```bash
+cd android
+gradle :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Нужны JDK 17, Android SDK 34, Gradle 8.7+ и Python для Chaquopy. Подробности,
+разрешения и ограничения — в [`../android/README.md`](../android/README.md).
+В текущем Termux-окружении без Java, Gradle и Android SDK сборка APK не
+выполнялась.
 
 ## Как устроен общий сервер
 
@@ -140,6 +162,7 @@ HTTP-опрос, его запросы выполняются в пуле пот
 ```text
 Games/
 ├── server.py              # общий сервер: портал, сетевые и одиночные игры
+├── android_bridge.py      # Python-бридж для запуска/остановки из Android
 ├── games-lan.service      # systemd-сервис для автозапуска без окон (порт 27413)
 ├── static/index.html      # главная страница выбора игры
 ├── snake-survival/
@@ -170,7 +193,7 @@ curl http://localhost:27413/api/status
 # тесты «Морского боя»
 (cd sea-battle && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests)
 
-# тест общего шлюза, аккаунтов и синхронизации
+# тест общего шлюза, аккаунтов и синхронизации (включая Android-интеграцию)
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
 ```
 

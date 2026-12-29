@@ -37,6 +37,12 @@
 - `Games/tests/test_gateway.py` — тесты общего шлюза.
 - `Games/README.md` — пользовательская документация (на русском).
 - `Games/games-lan.service` — пример systemd-сервиса (пути через `%h`).
+- `Games/android_bridge.py` — Python-бридж для Android-обёртки (запуск/остановка
+  `ServerController` через Chaquopy).
+- `android/` — отдельный Android-проект (Kotlin + Chaquopy 17.2, minSdk 24):
+  WebView-портал, foreground service с WakeLock/WifiLock, Gradle-задачи
+  копируют runtime-файлы из `Games/` без дублирования исходников;
+  документация — `android/README.md`.
 
 ## 3. Запуск и тесты
 
@@ -52,7 +58,16 @@ cd Games && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
 cd Games/snake-survival && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests
 cd Games/tanki && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests
 cd Games/sea-battle && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests
+
+# Android APK (нужны JDK 17, Android SDK 34, Gradle 8.7+, Python для Chaquopy)
+cd android && gradle :app:assembleDebug
 ```
+
+- Android-проект не собирается в Termux-окружении без `java`, `gradle` и
+  Android SDK: в этом случае явно фиксируй ограничение и не выдумывай успешную
+  сборку. Python-тесты (`Games/tests/test_android_integration.py`) проверяют
+  серверную подготовку: `GAMES_STATIC_ROOT`, перенос `record.json`,
+  `ServerController` и `android_bridge`.
 
 - Точечный тест: добавь `-p 'test_simulation.py' -v` и запускай из папки нужной игры.
 - Шахматный движок проверяется в браузере на `/chess/tests/perft.html` (или локально из `Games/chess/`).
@@ -87,7 +102,7 @@ cd Games/sea-battle && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s
   - `fix(sea-battle): reject occupied cell`
   - `test(auth): cover token expiry`
 - Scope: `snake`, `tanki`, `sea-battle`, `chess`, `solitaire`, `subway`, `hill-climb`,
-  `gateway`, `portal`, `auth`, `accounts`, `agents`, `git`.
+  `gateway`, `portal`, `auth`, `accounts`, `android`, `agents`, `git`.
 - Тело коммита — по необходимости: что и зачем. Ломающее изменение: `BREAKING CHANGE: ...`.
 - Трейлер `Source-Archive:` встречается только в исторических коммитах импорта; в новых не нужен.
 - Отмена опубликованного изменения: `git revert <sha>` — создаётся новый коммит `revert(scope): ...`.
@@ -134,7 +149,14 @@ git switch -c feat/tanki-mobile-controls
 - Текст интерфейса, README и сообщения пользователю — на русском. Коммиты — на английском.
   Следуй стилю и форматированию окружающего файла.
 - Секреты не хардкодить: JWT-секрет создаётся в `Games/data/jwt_secret.key` или берётся из
-  `GAMES_JWT_SECRET`; каталог данных можно переопределить через `GAMES_DATA_DIR`.
+  `GAMES_JWT_SECRET`; каталог данных можно переопределить через `GAMES_DATA_DIR`
+  (тогда `record.json` Subway Runner хранится в `subway-record.json` там же),
+  корень статики и папок игр — через `GAMES_STATIC_ROOT`, каталог
+  Python-исходников игр — через `GAMES_SOURCE_ROOT`.
+- Android-обёртка в `android/` не дублирует исходники игр: Gradle-задачи берут
+  runtime-файлы из `Games/` (без `data/`, `tests/`, кэшей, `record.json` и
+  tkinter-косынки). Сервер запускается через `ServerController` в фоновом
+  asyncio-цикле, CLI `python3 server.py` сохраняет прежнее поведение.
 - Не меняй другие игры без необходимости. Исторические файлы
   `Games/sea-battle/<!DOCTYPE html>...` не удаляй без явной задачи.
 - Сохраняй обратную совместимость API и протоколов; новые поля добавляй аккуратно.
@@ -159,6 +181,8 @@ git switch -c feat/tanki-mobile-controls
 - [ ] `git status` показывает только намеренные изменения; игнорируемые файлы не в индексе.
 - [ ] Коммит(ы) оформлены как Conventional Commits на английском.
 - [ ] Интерфейс адаптивный: проверены телефон/планшет/десктоп, портрет/альбом, `safe-area`.
+- [ ] Если менялся `android/`, проверена сборка там, где есть JDK/Gradle/Android SDK,
+      либо явно указано в отчёте и документации, что она недоступна в окружении.
 - [ ] README/AGENTS обновлены, если изменились команды, поведение или структура.
 - [ ] Работа велась в отдельной ветке, изменения оформлены через Pull Request в `main`.
 - [ ] Работа не выходила за пределы корня репозитория.

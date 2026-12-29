@@ -1,0 +1,145 @@
+# Android-обёртка «Игры по локальной сети»
+
+Отдельный Android-проект на Kotlin + [Chaquopy](https://chaquo.com/chaquopy/)
+17.2.0 (MIT). Он запускает существующий `Games/server.py` внутри APK через
+встроенный Python и открывает портал в WebView по адресу
+`http://127.0.0.1:27413/`. Исходники игр не дублируются: Gradle-задача при
+сборке забирает нужные runtime-файлы из `Games/`.
+
+## Что умеет приложение
+
+- кнопки «Запустить» и «Остановить» сервер;
+- WebView с JavaScript и DOM Storage, загружающий локальный портал;
+- показ локального и LAN-адресов (например `http://192.168.1.100:27413/`),
+  чтобы другие устройства в той же Wi‑Fi-сети открыли игры в своём браузере;
+- foreground service с постоянным уведомлением, `Partial WakeLock` и
+  `WifiLock`; при остановке и уничтожении сервиса ресурсы освобождаются;
+- запрос разрешения `POST_NOTIFICATIONS` на Android 13+;
+- распаковка статики из `assets/games/` в приватный `filesDir/games` и
+  Python-исходников из `assets/games-src/` в `filesDir/games-src` при первом
+  запуске (и при смене `versionCode`);
+- данные аккаунтов и рекорд Subway Runner хранятся в `filesDir/data`.
+
+## Требования для сборки
+
+На машине сборки нужны:
+
+- JDK 17;
+- Android SDK с platform 34 и build-tools;
+- Gradle 8.7+ (или Android Studio с совместимым Gradle);
+- Python 3.10+ для `buildPython` (Chaquopy вызывает его на этапе сборки);
+- доступ в интернет на этапе сборки: Gradle и Chaquopy скачивают зависимости
+  и встроенный CPython.
+
+В проекте зафиксированы `minSdk = 24`, `compileSdk = 34`, `targetSdk = 34`,
+Chaquopy `17.2.0` и Python runtime `3.10` (Chaquopy 17.2 поддерживает
+Python 3.10–3.15).
+
+## Сборка и установка
+
+```bash
+cd android
+gradle :app:assembleDebug
+# APK: app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Если `gradle` не установлен глобально, используйте Android Studio или
+сгенерируйте wrapper установленным Gradle (`gradle wrapper`). Файл
+`local.properties` с путём к SDK создаётся локально и не коммитится.
+
+> **Важно:** в текущем Termux-окружении репозитория нет `java`, `gradle` и
+> Android SDK (доступен только `adb`), поэтому Gradle-сборка APK и запуск на
+> устройстве здесь **не выполнялись и не проверялись**. Проверка ограничена
+> Python-тестами серверной части и статическим просмотром файлов Android.
+
+## Как устроена сборка
+
+Задачи в `app/build.gradle.kts`:
+
+- `preparePythonSources` копирует в `build/generated/chaquopy/python` только
+  Python-файлы, нужные серверу: `Games/server.py`, `Games/auth.py`,
+  `Games/android_bridge.py`, серверы/модули `snake-survival`, `tanki`,
+  `sea-battle`, `chess`. Без `tests/`, `data/`, `record.json`, настольной
+  tkinter-косынки и кэшей.
+- `prepareGameAssets` копирует в `assets/games/` статику портала и игр
+  (`static/`, `snake-survival/static/`, `tanki/static/`, файлы
+  `sea-battle`, `chess`, `solitaire-web`, `hill-climb`, `subway-runner`).
+  `tests/`, `data/`, `__pycache__`, `*.pyc`, `record.json` и папка
+  `solitaire/` исключены.
+- `preparePythonAssets` копирует те же Python-файлы в `assets/games-src/`,
+  чтобы на устройстве `Games/server.py` мог загружать модули игр по
+  файловым путям из распакованного `filesDir/games-src` (а не из виртуального
+  пути внутри APK).
+- `preBuild` зависит от всех трёх задач.
+
+При первом запуске `ServerBridge.extractStaticAssets()` распаковывает
+`assets/games/` в `filesDir/games`, `assets/games-src/` в
+`filesDir/games-src` и ставит маркер версии в `filesDir`. Kotlin вызывает
+Python-бридж `Games/android_bridge.py`:
+
+```kotlin
+ServerBridge.start(context)
+// Python: android_bridge.start_json(
+//   host="0.0.0.0", port=27413,
+//   data_dir=filesDir/data,
+//   static_root=filesDir/games,
+//   source_root=filesDir/games-src,
+// )
+```
+
+`android_bridge` выставляет `GAMES_DATA_DIR`, `GAMES_STATIC_ROOT` и
+`GAMES_SOURCE_ROOT` и запускает `Games/server.py` через `ServerController` в
+фоновом потоке с собственным asyncio event loop. `stop()` + `status_json()`
+корректно закрывают сокет, игровые хабы и цикл событий. CLI
+`python3 Games/server.py` при этом не меняется.
+
+## Разрешения и сеть
+
+Манифест запрашивает:
+
+- `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`;
+- `WAKE_LOCK`;
+- `FOREGROUND_SERVICE` и `FOREGROUND_SERVICE_SPECIAL_USE` (сервис объявлен с
+  `foregroundServiceType="specialUse"` и property
+  `android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE`);
+- `POST_NOTIFICATIONS` для Android 13+ (запрашивается в рантайме).
+
+`usesCleartextTraffic="false"`, а `network_security_config.xml` разрешает
+cleartext только для `localhost` и `127.0.0.1` — WebView открывает локальный
+сервер. Другие устройства подключаются к LAN-адресу из своего браузера.
+
+## Структура
+
+```text
+android/
+├── .gitignore
+├── settings.gradle.kts
+├── build.gradle.kts
+├── gradle.properties
+└── app/
+    ├── build.gradle.kts
+    ├── proguard-rules.pro
+    └── src/main/
+        ├── AndroidManifest.xml
+        ├── java/ru/talant/gameslan/
+        │   ├── MainActivity.kt
+        │   ├── GameServerService.kt
+        │   └── ServerBridge.kt
+        └── res/
+            ├── layout/activity_main.xml
+            ├── values/{strings,colors,themes}.xml
+            ├── xml/network_security_config.xml
+            └── drawable/{ic_launcher,ic_notification}.xml
+```
+
+## Ограничения MVP
+
+- QR-кода нет: показываются URL/IP текстом.
+- APK не собирался и не проверялся на устройстве в текущем окружении.
+- В сборку попадает Python runtime Chaquopy, поэтому APK будет заметно
+  больше обычного; сторонние Python-пакеты не добавлялись.
+- WebView открывает только `localhost`/`127.0.0.1`; для других устройств
+  используется их собственный браузер по LAN-адресу.
+- Для фоновой работы на некоторых прошивках может потребоваться отключить
+  оптимизацию батареи для приложения.
