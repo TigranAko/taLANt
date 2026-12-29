@@ -417,6 +417,37 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(".touch-stick", styles)
         self.assertIn("touch-action: none", styles)
 
+    async def test_game_clients_use_account_storage_and_auth(self) -> None:
+        network_scripts = {
+            "/snake/game.js": "authToken",
+            "/tanki/game.js": "authToken",
+            "/sea-battle/app.js": "withAuthToken",
+            "/chess/app.js": "authToken",
+        }
+        for path, token_marker in network_scripts.items():
+            with self.subTest(path=path):
+                status, _, body = await http_get(self.port, path)
+                self.assertEqual(status, 200)
+                script = body.decode("utf-8")
+                self.assertIn("GamesAccount", script)
+                self.assertIn("getAuthToken", script)
+                self.assertIn(token_marker, script)
+
+        solo_scripts = {
+            "/solitaire/game.js": "solitaire",
+            "/hill-climb/": "hill-climb",
+            "/subway-runner/": "subway-runner",
+        }
+        for path, game in solo_scripts.items():
+            with self.subTest(path=path):
+                status, _, body = await http_get(self.port, path)
+                self.assertEqual(status, 200)
+                script = body.decode("utf-8")
+                self.assertIn("GamesAccount", script)
+                self.assertIn("registerGameSync", script)
+                self.assertIn("queueGameSave", script)
+                self.assertIn(game, script)
+
     async def test_standalone_game_servers_serve_account_client(self) -> None:
         account_js = (ROOT / "static" / "account.js").read_bytes()
         for game in ("snake", "tanki", "chess"):
