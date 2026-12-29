@@ -92,6 +92,7 @@ function basePath() {
   };
 
   function safeGet(key) {
+    if (window.GamesAccount) return window.GamesAccount.storageGet(key);
     try {
       return localStorage.getItem(key);
     } catch {
@@ -100,6 +101,10 @@ function basePath() {
   }
 
   function safeSet(key, value) {
+    if (window.GamesAccount) {
+      window.GamesAccount.storageSet(key, value);
+      return;
+    }
     try {
       localStorage.setItem(key, value);
     } catch {
@@ -108,11 +113,23 @@ function basePath() {
   }
 
   function safeRemove(key) {
+    if (window.GamesAccount) {
+      window.GamesAccount.storageRemove(key);
+      return;
+    }
     try {
       localStorage.removeItem(key);
     } catch {
       /* ignore */
     }
+  }
+
+  function accountName() {
+    const account = window.GamesAccount;
+    if (account && account.isLoggedIn()) {
+      return account.getUsername().trim().slice(0, 16);
+    }
+    return "";
   }
 
   function randomToken() {
@@ -412,6 +429,10 @@ function basePath() {
   function send(payload) {
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return false;
     try {
+      const account = window.GamesAccount;
+      if (account && account.isLoggedIn()) {
+        payload = Object.assign({}, payload, { authToken: account.getAuthToken() });
+      }
       state.ws.send(JSON.stringify(payload));
       return true;
     } catch {
@@ -476,6 +497,8 @@ function basePath() {
   }
 
   function getName() {
+    const account = accountName();
+    if (account) return account;
     const value = dom.nameInput.value.trim().slice(0, 16);
     return value || "Игрок";
   }
@@ -487,7 +510,7 @@ function basePath() {
   function rememberName() {
     const name = getName();
     state.playerName = name;
-    safeSet("snake_name", name);
+    if (!accountName()) safeSet("snake_name", name);
     return name;
   }
 
@@ -2387,7 +2410,7 @@ function basePath() {
   function init() {
     state.ctx = dom.canvas.getContext("2d");
     state.fontFamily = getComputedStyle(document.body).fontFamily || state.fontFamily;
-    state.playerName = safeGet("snake_name") || "";
+    state.playerName = accountName() || safeGet("snake_name") || "";
     dom.nameInput.value = state.playerName;
     dom.soundBtn.textContent = state.sound ? "🔊" : "🔇";
     dom.soundBtn.title = state.sound ? "Выключить звук" : "Включить звук";
