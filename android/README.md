@@ -48,10 +48,19 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 сгенерируйте wrapper установленным Gradle (`gradle wrapper`). Файл
 `local.properties` с путём к SDK создаётся локально и не коммитится.
 
+Версия по умолчанию — `versionName = "1.0"`, `versionCode = 1`. Для
+детерминированной сборки версии из тега можно задать переменные окружения
+`ANDROID_VERSION_NAME` и `ANDROID_VERSION_CODE` (их подставляет release-workflow
+через `android/version-from-tag.sh`: тег `v1.2.3` → `versionName=1.2.3`,
+`versionCode=10203` по формуле `major*10000 + minor*100 + patch`). Подписанная
+release-сборка требует одновременно `ANDROID_KEYSTORE_PATH`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`;
+при запуске задачи `*Release*` без них Gradle падает с понятной ошибкой.
+
 > **Статус проверки:** в текущем Termux-окружении репозитория по-прежнему нет
 > `java`, `gradle` и Android SDK (доступен только `adb`), поэтому локальная
 > Gradle-сборка здесь не запускается. APK собирается в GitHub Actions
-> (`Android CI`), а готовый `app-debug.apk` проверен на реальном устройстве
+> (`Android CI`), а готовый APK проверен на реальном устройстве
 > TECNO KG5m (Android 11) через ADB.
 
 ## CI/CD (GitHub Actions)
@@ -64,11 +73,21 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   Gradle 8.7, собирает `gradle :app:assembleDebug` и публикует artifact
   `games-lan-debug-apk` с файлом `app-debug.apk`.
 - `.github/workflows/android-release.yml` — запускается на теги `v*`
-  (например `v1.0.0`) и вручную. Всегда собирает debug APK, а при заданных
-  secrets декодирует keystore и собирает подписанный `assembleRelease`. APK
-  загружаются artifact `games-lan-apk`; для тега они дополнительно
-  прикрепляются к GitHub Release (`games-lan-debug.apk` и, если есть подпись,
-  `games-lan-release.apk`).
+  (например `v1.0.0`) и вручную (`workflow_dispatch`). Для тега:
+  - версия вычисляется скриптом `android/version-from-tag.sh`: `versionName`
+    берётся из тега (`v1.2.3` → `1.2.3`), `versionCode` —
+    `major*10000 + minor*100 + patch` (`10203`);
+  - обязательны все четыре secrets подписи — при отсутствии любого workflow
+    падает с понятной ошибкой и не публикует неподписанный release;
+  - собирается подписанный `gradle :app:assembleRelease`, подпись проверяется
+    через `apksigner verify --verbose --print-certs`;
+  - APK копируется как `games-lan-<version>-release.apk`, загружается
+    artifact `games-lan-<version>-apk` и прикрепляется к GitHub Release.
+  
+  Для ручного `workflow_dispatch` без secrets допустим fallback: собирается
+  debug APK (`games-lan-1.0.0-dev-debug.apk`) и загружается только artifact,
+  GitHub Release не создаётся. Если при `workflow_dispatch` заданы все secrets,
+  собирается подписанный release APK.
 
 Secrets для подписанного release APK:
 
@@ -79,8 +98,7 @@ Secrets для подписанного release APK:
 | `ANDROID_KEY_ALIAS` | имя ключа |
 | `ANDROID_KEY_PASSWORD` | пароль ключа |
 
-Если секреты не заданы, release-workflow не падает: собирается и публикуется
-только debug APK. Для выпуска версии:
+Для выпуска версии:
 
 ```bash
 git tag v1.0.0
@@ -161,6 +179,7 @@ android/
 ├── settings.gradle.kts
 ├── build.gradle.kts
 ├── gradle.properties
+├── version-from-tag.sh
 └── app/
     ├── build.gradle.kts
     ├── proguard-rules.pro
@@ -179,7 +198,6 @@ android/
 
 ## Ограничения MVP
 
-- QR-кода нет: показываются URL/IP текстом.
 - На устройстве проверено только на TECNO KG5m (Android 11); другие версии
   Android и прошивки не проверялись.
 - В сборку попадает Python runtime Chaquopy, поэтому APK будет заметно

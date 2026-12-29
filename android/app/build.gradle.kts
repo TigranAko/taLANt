@@ -1,3 +1,4 @@
+import org.gradle.api.GradleException
 import org.gradle.api.tasks.Sync
 
 plugins {
@@ -9,8 +10,35 @@ plugins {
 val gamesDir = rootProject.projectDir.parentFile.resolve("Games")
 val generatedPythonDir = layout.buildDirectory.dir("generated/chaquopy/python")
 val generatedAssetsDir = layout.buildDirectory.dir("generated/gamesAssets")
+val androidVersionName = System.getenv("ANDROID_VERSION_NAME")
+    ?.takeIf { it.isNotBlank() }
+    ?: "1.0"
+val androidVersionCode = System.getenv("ANDROID_VERSION_CODE")
+    ?.takeIf { it.isNotBlank() }
+    ?.toIntOrNull()
+    ?: 1
 val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
-val hasReleaseKeystore = !releaseKeystorePath.isNullOrBlank()
+val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val hasReleaseKeystore = !releaseKeystorePath.isNullOrBlank() &&
+    !releaseKeystorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+val releaseTaskRequested = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true)
+}
+
+if (releaseTaskRequested && !hasReleaseKeystore) {
+    throw GradleException(
+        "Release signing requires ANDROID_KEYSTORE_PATH, " +
+            "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD",
+    )
+}
+
+if (androidVersionCode < 1) {
+    throw GradleException("ANDROID_VERSION_CODE must be a positive integer")
+}
 
 val preparePythonSources by tasks.registering(Sync::class) {
     group = "build"
@@ -114,8 +142,8 @@ android {
         applicationId = "ru.talant.gameslan"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = androidVersionCode
+        versionName = androidVersionName
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
@@ -126,9 +154,9 @@ android {
         create("release") {
             if (hasReleaseKeystore) {
                 storeFile = file(releaseKeystorePath!!)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }

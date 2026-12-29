@@ -2,10 +2,73 @@
 
 from __future__ import annotations
 
+import subprocess
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def parse_version_lines(output: str) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for line in output.strip().splitlines():
+        key, sep, value = line.partition("=")
+        if not sep:
+            raise AssertionError(f"Unexpected version line: {line!r}")
+        result[key] = value
+    return result
+
+
+class ReleaseVersionScriptTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.script = ROOT / "android" / "version-from-tag.sh"
+
+    def run_script(self, tag: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", str(self.script), tag],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_script_exists(self) -> None:
+        self.assertTrue(self.script.is_file(), self.script)
+
+    def test_derives_version_name_and_code_from_semver_tag(self) -> None:
+        cases = {
+            "v1.2.3": ("1.2.3", "10203"),
+            "v2.0.10": ("2.0.10", "20010"),
+            "v0.1.0": ("0.1.0", "100"),
+            "v1.2.3-rc.1": ("1.2.3-rc.1", "10203"),
+        }
+        for tag, (expected_name, expected_code) in cases.items():
+            with self.subTest(tag=tag):
+                result = self.run_script(tag)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                parsed = parse_version_lines(result.stdout)
+                self.assertEqual(
+                    parsed,
+                    {
+                        "version_name": expected_name,
+                        "version_code": expected_code,
+                    },
+                )
+
+    def test_rejects_invalid_tags(self) -> None:
+        for tag in (
+            "",
+            "1.2.3",
+            "v1.2",
+            "v1.2.3.4",
+            "v1.100.0",
+            "v1.2.100",
+            "v-1.2.3",
+        ):
+            with self.subTest(tag=tag):
+                result = self.run_script(tag)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(result.stderr.strip())
 
 
 class AndroidCiConfigTests(unittest.TestCase):
@@ -49,9 +112,34 @@ class AndroidCiConfigTests(unittest.TestCase):
             "ANDROID_KEY_ALIAS",
             "ANDROID_KEY_PASSWORD",
             "softprops/action-gh-release",
+            "android/version-from-tag.sh",
+            "ANDROID_VERSION_NAME=$VERSION_NAME",
+            "ANDROID_VERSION_CODE=$VERSION_CODE",
+            "EVENT_NAME: ${{ github.event_name }}",
+            "REF_NAME: ${{ github.ref_name }}",
+            "steps.signing.outputs.signed != 'true'",
+            "apksigner",
+            "verify --verbose --print-certs",
+            '"dist/games-lan-${VERSION}-release.apk"',
+            "games-lan-${{ steps.version.outputs.version_name }}-apk",
+            "if: startsWith(github.ref, 'refs/tags/')",
+            "::error::",
+            "exit 1",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, text)
+
+    def test_release_workflow_requires_signing_for_tags(self) -> None:
+        text = (ROOT / ".github" / "workflows" / "android-release.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("Verify release signing secrets", text)
+        self.assertIn("missing+=(\"$name\")", text)
+        self.assertIn("Для release-тега", text)
+        self.assertIn(
+            "if: steps.signing.outputs.signed != 'true' && !startsWith(github.ref, 'refs/tags/')",
+            text,
+        )
 
     def test_release_signing_config_uses_environment(self) -> None:
         path = ROOT / "android" / "app" / "build.gradle.kts"
@@ -62,6 +150,11 @@ class AndroidCiConfigTests(unittest.TestCase):
             "ANDROID_KEYSTORE_PASSWORD",
             "ANDROID_KEY_ALIAS",
             "ANDROID_KEY_PASSWORD",
+            "ANDROID_VERSION_NAME",
+            "ANDROID_VERSION_CODE",
+            "versionCode = androidVersionCode",
+            "versionName = androidVersionName",
+            "GradleException",
             "signingConfigs.getByName(\"release\")",
         ):
             with self.subTest(marker=marker):
@@ -116,6 +209,10 @@ class AndroidCiConfigTests(unittest.TestCase):
             "ANDROID_KEYSTORE_PASSWORD",
             "ANDROID_KEY_ALIAS",
             "ANDROID_KEY_PASSWORD",
+            "version-from-tag.sh",
+            "apksigner",
+            "games-lan-<version>-release.apk",
+            "fallback",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, text)
