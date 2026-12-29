@@ -87,7 +87,7 @@
 
   function readSoundPref() {
     try {
-      return localStorage.getItem('chess_sound') !== '0';
+      return storeGet('local', 'chess_sound') !== '0';
     } catch (_) {
       return true;
     }
@@ -95,8 +95,14 @@
 
   function saveSoundPref() {
     try {
-      localStorage.setItem('chess_sound', S.soundOn ? '1' : '0');
+      storeSet('local', 'chess_sound', S.soundOn ? '1' : '0');
     } catch (_) { /* ignore */ }
+  }
+
+  function accountName() {
+    const account = window.GamesAccount;
+    if (account && account.isLoggedIn()) return account.getUsername().trim().slice(0, 24);
+    return '';
   }
 
   function unlockAudio() {
@@ -770,6 +776,7 @@
 
   // ------------------------------------------------------------- сохранение
   function storeGet(kind, key) {
+    if (kind === 'local' && window.GamesAccount) return window.GamesAccount.storageGet(key);
     try {
       return (kind === 'local' ? localStorage : sessionStorage).getItem(key);
     } catch (_) {
@@ -778,6 +785,9 @@
   }
 
   function storeSet(kind, key, value) {
+    if (kind === 'local' && window.GamesAccount) {
+      return window.GamesAccount.storageSet(key, value);
+    }
     try {
       (kind === 'local' ? localStorage : sessionStorage).setItem(key, value);
       return true;
@@ -787,6 +797,10 @@
   }
 
   function storeRemove(kind, key) {
+    if (kind === 'local' && window.GamesAccount) {
+      window.GamesAccount.storageRemove(key);
+      return;
+    }
     try {
       (kind === 'local' ? localStorage : sessionStorage).removeItem(key);
     } catch (_) { /* ignore */ }
@@ -847,6 +861,7 @@
         finished: S.finished,
       };
       storeSet('local', OFFLINE_SAVE_KEY, JSON.stringify(data));
+      if (window.GamesAccount) window.GamesAccount.queueGameSave('chess');
     } catch (_) { /* сохранение не должно ломать игру */ }
   }
 
@@ -924,6 +939,7 @@
       return true;
     } catch (_) {
       storeRemove('local', OFFLINE_SAVE_KEY);
+      if (window.GamesAccount) window.GamesAccount.queueGameSave('chess');
       return false;
     }
   }
@@ -1069,6 +1085,10 @@
   function netSend(payload) {
     if (!NET.ws || !NET.open || NET.ws.readyState !== WebSocket.OPEN) return false;
     try {
+      const account = window.GamesAccount;
+      if (account && account.isLoggedIn()) {
+        payload = Object.assign({}, payload, { authToken: account.getAuthToken() });
+      }
       NET.ws.send(JSON.stringify(payload));
       return true;
     } catch (_) {
@@ -1374,10 +1394,10 @@
 
   function rememberNetName() {
     const el = $('lanName');
-    const name = ((el && el.value) || NET.playerName || 'Игрок').trim().slice(0, 24) || 'Игрок';
+    const name = accountName() || (((el && el.value) || NET.playerName || 'Игрок').trim().slice(0, 24) || 'Игрок');
     NET.playerName = name;
     if (el) el.value = name;
-    storeSet('local', NET_NAME_KEY, name);
+    if (!accountName()) storeSet('local', NET_NAME_KEY, name);
     return name;
   }
 
@@ -1957,9 +1977,10 @@
   }
 
   function init() {
+    if (window.GamesAccount) window.GamesAccount.registerGameSync('chess', [OFFLINE_SAVE_KEY]);
     bindEvents();
     updateSoundButton();
-    NET.playerName = storeGet('local', NET_NAME_KEY) || '';
+    NET.playerName = accountName() || storeGet('local', NET_NAME_KEY) || '';
     const nameInput = $('lanName');
     if (nameInput) nameInput.value = NET.playerName || 'Игрок';
     const params = new URLSearchParams(location.search);
