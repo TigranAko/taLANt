@@ -74,13 +74,21 @@ function basePath() {
   };
 
   function safeGet(key) {
+    if (window.GamesAccount) return window.GamesAccount.storageGet(key);
     try { return localStorage.getItem(key); } catch { return null; }
   }
   function safeSet(key, value) {
+    if (window.GamesAccount) { window.GamesAccount.storageSet(key, value); return; }
     try { localStorage.setItem(key, value); } catch {}
   }
   function safeRemove(key) {
+    if (window.GamesAccount) { window.GamesAccount.storageRemove(key); return; }
     try { localStorage.removeItem(key); } catch {}
+  }
+  function accountName() {
+    const account = window.GamesAccount;
+    if (account && account.isLoggedIn()) return account.getUsername().trim().slice(0, 16);
+    return "";
   }
   function randomToken() {
     try {
@@ -322,7 +330,16 @@ function basePath() {
 
   function send(payload) {
     if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return false;
-    try { state.ws.send(JSON.stringify(payload)); return true; } catch { return false; }
+    try {
+      const account = window.GamesAccount;
+      if (account && account.isLoggedIn()) {
+        payload = Object.assign({}, payload, { authToken: account.getAuthToken() });
+      }
+      state.ws.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function startPing() {
@@ -371,13 +388,15 @@ function basePath() {
   }
 
   function getName() {
+    const account = accountName();
+    if (account) return account;
     const value = dom.nameInput.value.trim().slice(0, 16);
     return value || state.playerName || "Игрок";
   }
   function rememberName() {
     const name = getName();
     state.playerName = name;
-    safeSet("tanki_name", name);
+    if (!accountName()) safeSet("tanki_name", name);
     return name;
   }
   function getRoomName() {
@@ -2529,7 +2548,7 @@ function basePath() {
 
   function init() {
     state.ctx = dom.canvas.getContext("2d");
-    state.playerName = safeGet("tanki_name") || "";
+    state.playerName = accountName() || safeGet("tanki_name") || "";
     dom.nameInput.value = state.playerName;
     dom.soundBtn.textContent = state.sound ? "🔊" : "🔇";
     const params = new URLSearchParams(location.search);
