@@ -131,6 +131,25 @@ class StaticRootTests(unittest.IsolatedAsyncioTestCase):
                 await gateway.stop()
 
 
+class SourceRootTests(unittest.TestCase):
+    def test_load_game_uses_custom_source_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            chess_dir = Path(tmp) / "chess"
+            chess_dir.mkdir()
+            (chess_dir / "server.py").write_text(
+                'CUSTOM_MARKER = "from-custom-root"\n', encoding="utf-8"
+            )
+            module = gateway_server.load_game("chess", source_root=tmp)
+            self.assertEqual(module.CUSTOM_MARKER, "from-custom-root")
+
+    def test_source_root_env_is_resolved(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"GAMES_SOURCE_ROOT": tmp}):
+                self.assertEqual(
+                    gateway_server.resolve_source_root(), Path(tmp).resolve()
+                )
+
+
 class RecordPathTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -267,6 +286,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 port=self.port,
                 data_dir=str(self.base / "data"),
                 static_root=str(self.static_root),
+                source_root=str(ROOT),
             )
             try:
                 self.assertTrue(info["running"])
@@ -276,6 +296,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     os.environ["GAMES_STATIC_ROOT"], str(self.static_root)
                 )
+                self.assertEqual(os.environ["GAMES_SOURCE_ROOT"], str(ROOT))
                 self.assertTrue(android_bridge.status()["running"])
                 status, _, body = await http_get(self.port, "/health")
                 self.assertEqual(status, 200)
@@ -283,6 +304,26 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 android_bridge.stop()
             self.assertFalse(android_bridge.status()["running"])
+
+    async def test_bridge_json_helpers(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=False):
+            try:
+                raw = android_bridge.start_json(
+                    host="127.0.0.1",
+                    port=self.port,
+                    data_dir=str(self.base / "json-data"),
+                    static_root=str(self.static_root),
+                    source_root=str(ROOT),
+                )
+                info = json.loads(raw)
+                self.assertTrue(info["running"])
+                self.assertEqual(info["port"], self.port)
+                status = json.loads(android_bridge.status_json())
+                self.assertTrue(status["running"])
+            finally:
+                android_bridge.stop()
+            stopped = json.loads(android_bridge.status_json())
+            self.assertFalse(stopped["running"])
 
 
 class CliTests(unittest.TestCase):

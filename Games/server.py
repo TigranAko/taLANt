@@ -32,12 +32,13 @@ from auth import Accounts, AuthError
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
 
-GAMES = {
-    "snake": HERE / "snake-survival",
-    "tanki": HERE / "tanki",
-    "sea-battle": HERE / "sea-battle",
-    "chess": HERE / "chess",
+GAME_DIRS = {
+    "snake": "snake-survival",
+    "tanki": "tanki",
+    "sea-battle": "sea-battle",
+    "chess": "chess",
 }
+GAMES = {name: HERE / folder for name, folder in GAME_DIRS.items()}
 GAME_TITLES = {
     "snake": "Змейка: выживание",
     "tanki": "Танчики",
@@ -72,6 +73,16 @@ def resolve_static_root(static_root: Path | str | None = None) -> Path:
     if static_root is not None:
         return Path(static_root).resolve()
     env_root = os.environ.get("GAMES_STATIC_ROOT")
+    if env_root:
+        return Path(env_root).resolve()
+    return HERE
+
+
+def resolve_source_root(source_root: Path | str | None = None) -> Path:
+    """Корень Python-исходников игр: явный путь, GAMES_SOURCE_ROOT или Games."""
+    if source_root is not None:
+        return Path(source_root).resolve()
+    env_root = os.environ.get("GAMES_SOURCE_ROOT")
     if env_root:
         return Path(env_root).resolve()
     return HERE
@@ -145,8 +156,10 @@ def load_module(
     return module
 
 
-def load_game(name: str) -> Any:
-    folder = GAMES[name]
+def load_game(
+    name: str, source_root: Path | str | None = None
+) -> Any:
+    folder = resolve_source_root(source_root) / GAME_DIRS[name]
     if name == "sea-battle":
         return load_module("lan_sea_battle_server", folder / "server.py")
     if name == "chess":
@@ -337,11 +350,13 @@ class Gateway:
         data_dir: Path | str | None = None,
         static_root: Path | str | None = None,
         record_path: Path | str | None = None,
+        source_root: Path | str | None = None,
     ) -> None:
         self.hubs: dict[str, Any] = {}
         self.modules: dict[str, Any] = {}
         self.sea_app: Any = None
         self.static_root = resolve_static_root(static_root)
+        self.source_root = resolve_source_root(source_root)
         resolved_data_dir, custom_data_dir = resolve_data_dir(data_dir)
         self.solo_games = solo_games_for(self.static_root)
         if record_path is not None:
@@ -354,7 +369,7 @@ class Gateway:
 
     def load(self) -> None:
         for name in GAMES:
-            module = load_game(name)
+            module = load_game(name, self.source_root)
             if hasattr(module, "STATIC_ROOT_OVERRIDE"):
                 module.STATIC_ROOT_OVERRIDE = self.static_root
             self.modules[name] = module
@@ -904,12 +919,14 @@ class ServerController:
         data_dir: Path | str | None = None,
         static_root: Path | str | None = None,
         record_path: Path | str | None = None,
+        source_root: Path | str | None = None,
     ) -> None:
         self.host = host
         self.port = int(port)
         self.data_dir = data_dir
         self.static_root = static_root
         self.record_path = record_path
+        self.source_root = source_root
         self._lock = threading.RLock()
         self._ready = threading.Event()
         self._thread: threading.Thread | None = None
@@ -1016,6 +1033,7 @@ class ServerController:
                 data_dir=self.data_dir,
                 static_root=self.static_root,
                 record_path=self.record_path,
+                source_root=self.source_root,
             )
 
             async def _prepare_server() -> asyncio.AbstractServer:
