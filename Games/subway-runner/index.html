@@ -354,6 +354,27 @@ const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 const $ = id => document.getElementById(id);
 
+function storeGet(key) {
+  if (window.GamesAccount) return window.GamesAccount.storageGet(key);
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+function storeSet(key, value) {
+  if (window.GamesAccount) {
+    window.GamesAccount.storageSet(key, value);
+    window.GamesAccount.queueGameSave('subway-runner');
+    return;
+  }
+  try { localStorage.setItem(key, value); } catch (e) {}
+}
+function storeRemove(key) {
+  if (window.GamesAccount) {
+    window.GamesAccount.storageRemove(key);
+    window.GamesAccount.queueGameSave('subway-runner');
+    return;
+  }
+  try { localStorage.removeItem(key); } catch (e) {}
+}
+
 const CAM_BACK = 10.5;
 const CAM_Y = 4.2;
 const GRAVITY = 34;
@@ -473,7 +494,7 @@ function applySkin() {
 }
 function loadSkins() {
   try {
-    const saved = JSON.parse(localStorage.getItem(SKINS_KEY) || 'null');
+    const saved = JSON.parse(storeGet(SKINS_KEY) || 'null');
     if (saved && Array.isArray(saved.ownedSkins)) {
       skinState.ownedSkins = saved.ownedSkins.filter(id => SKINS.some(s => s.id === id));
       if (!skinState.ownedSkins.includes('classic')) skinState.ownedSkins.unshift('classic');
@@ -488,7 +509,7 @@ function loadSkins() {
   applySkin();
 }
 function saveSkins() {
-  try { localStorage.setItem(SKINS_KEY, JSON.stringify(skinState)); } catch (e) {}
+  try { storeSet(SKINS_KEY, JSON.stringify(skinState)); } catch (e) {}
 }
 
 let W = 0, H = 0, DPR = 1, focal = 1, horizon = 0, halfW = 0, camX = 0, camZ = 0;
@@ -528,10 +549,10 @@ function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 function hash(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 const RECORD_KEY = 'subwayRunnerBest';
 function loadBestLocal() {
-  try { return parseInt(localStorage.getItem(RECORD_KEY) || '0', 10) || 0; } catch (e) { return 0; }
+  try { return parseInt(storeGet(RECORD_KEY) || '0', 10) || 0; } catch (e) { return 0; }
 }
 function saveBestLocal(v) {
-  try { localStorage.setItem(RECORD_KEY, String(v)); } catch (e) {}
+  try { storeSet(RECORD_KEY, String(v)); } catch (e) {}
 }
 // The record is also kept in record.json through the tiny bundled server
 // (server.py). When the game is opened as a plain file, localStorage is used.
@@ -566,14 +587,14 @@ const SETTINGS_KEY = 'subwayRunnerSettingsV1';
 const settings = { muted: false, reducedFx: false };
 function loadSettings() {
   try {
-    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    const s = JSON.parse(storeGet(SETTINGS_KEY) || '{}');
     settings.muted = !!s.muted;
     settings.reducedFx = !!s.reducedFx;
   } catch (e) {}
   muted = settings.muted;
 }
 function saveSettings() {
-  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+  try { storeSet(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
 }
 
 /* ---------- daily missions ---------- */
@@ -607,7 +628,7 @@ function createMissions() {
 }
 function loadMissions() {
   let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(MISSIONS_KEY) || 'null'); } catch (e) {}
+  try { saved = JSON.parse(storeGet(MISSIONS_KEY) || 'null'); } catch (e) {}
   const bank = saved && typeof saved.bank === 'number' ? saved.bank : 0;
   const total = saved && typeof saved.total === 'number' ? saved.total : 0;
   if (saved && saved.date === dayKey() && Array.isArray(saved.list) && saved.list.length === 3) {
@@ -621,7 +642,7 @@ function loadMissions() {
 function saveMissions() {
   if (!missionState) return;
   try {
-    localStorage.setItem(MISSIONS_KEY, JSON.stringify({
+    storeSet(MISSIONS_KEY, JSON.stringify({
       date: missionState.date, list: missionState.list,
       bank: missionState.bank, total: missionState.total
     }));
@@ -629,7 +650,7 @@ function saveMissions() {
   missionsDirty = false;
 }
 function loadTutorial() {
-  try { tutorialDone = localStorage.getItem(TUTORIAL_KEY) === '1'; } catch (e) { tutorialDone = false; }
+  try { tutorialDone = storeGet(TUTORIAL_KEY) === '1'; } catch (e) { tutorialDone = false; }
 }
 function missionRow(m) {
   const pct = Math.max(0, Math.min(100, m.progress / m.need * 100));
@@ -2811,6 +2832,11 @@ function collectCoin(o) {
 
 /* ---------- run snapshot persistence ---------- */
 const RUN_KEY = 'subwayRunnerRunV2';
+if (window.GamesAccount) {
+  window.GamesAccount.registerGameSync('subway-runner', [
+    SKINS_KEY, RECORD_KEY, SETTINGS_KEY, MISSIONS_KEY, TUTORIAL_KEY, RUN_KEY
+  ]);
+}
 let resumeSnapshot = null;
 function buildRunSnapshot() {
   if (G.state !== 'playing' && G.state !== 'paused' && G.state !== 'resuming') return null;
@@ -2854,17 +2880,17 @@ function buildRunSnapshot() {
 function saveRunSnapshot() {
   const snap = buildRunSnapshot();
   if (!snap) return false;
-  try { localStorage.setItem(RUN_KEY, JSON.stringify(snap)); } catch (e) {}
+  try { storeSet(RUN_KEY, JSON.stringify(snap)); } catch (e) {}
   return true;
 }
 function clearRunSnapshot() {
   resumeSnapshot = null;
-  try { localStorage.removeItem(RUN_KEY); } catch (e) {}
+  try { storeRemove(RUN_KEY); } catch (e) {}
   updateContinueButton();
 }
 function loadRunSnapshot() {
   let s = null;
-  try { s = JSON.parse(localStorage.getItem(RUN_KEY) || 'null'); } catch (e) { s = null; }
+  try { s = JSON.parse(storeGet(RUN_KEY) || 'null'); } catch (e) { s = null; }
   if (!s || typeof s !== 'object') return null;
   if ((s.v !== 1 && s.v !== 2) || !isFinite(s.pz) || s.pz < 1) return null;
   if (!Array.isArray(s.objects) || s.objects.length > 3000 || !s.player || typeof s.player !== 'object') return null;
@@ -3469,7 +3495,7 @@ $('setReset').addEventListener('click', () => {
 $('btnTutorialGo').addEventListener('click', () => {
   tutorialDone = true;
   tutorialReturn = null;
-  try { localStorage.setItem(TUTORIAL_KEY, '1'); } catch (e) {}
+  try { storeSet(TUTORIAL_KEY, '1'); } catch (e) {}
   $('tutorial').classList.add('hidden');
   startGame(true);
 });
