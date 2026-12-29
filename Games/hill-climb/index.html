@@ -618,11 +618,28 @@
   ];
 
   /* ======================= сохранение и настройка ======================= */
-  function safeGet(key){ try{ return localStorage.getItem(key); }catch(_){ return null; } }
-  function safeSet(key, val){ try{ localStorage.setItem(key, val); }catch(_){} }
-  function safeRemove(key){ try{ localStorage.removeItem(key); }catch(_){} }
+  function safeGet(key){
+    if (window.GamesAccount) return window.GamesAccount.storageGet(key);
+    try{ return localStorage.getItem(key); }catch(_){ return null; }
+  }
+  function safeSet(key, val){
+    if (window.GamesAccount){
+      window.GamesAccount.storageSet(key, val);
+      window.GamesAccount.queueGameSave('hill-climb');
+      return;
+    }
+    try{ localStorage.setItem(key, val); }catch(_){}
+  }
+  function safeRemove(key){
+    if (window.GamesAccount){
+      window.GamesAccount.storageRemove(key);
+      window.GamesAccount.queueGameSave('hill-climb');
+      return;
+    }
+    try{ localStorage.removeItem(key); }catch(_){}
+  }
   function readJSON(key, fallback){
-    try{ const v = JSON.parse(localStorage.getItem(key) || 'null'); return v || fallback; }
+    try{ const v = JSON.parse(safeGet(key) || 'null'); return v || fallback; }
     catch(_){ return fallback; }
   }
   const SAVE = {
@@ -635,6 +652,12 @@
   /* рекорды: по карте и по паре «карта + машина» */
   const BEST_MAP_KEY = 'hcr_best_map';
   const BEST_COMBO_KEY = 'hcr_best_combo';
+  if (window.GamesAccount){
+    window.GamesAccount.registerGameSync('hill-climb', [
+      'hcr_best', 'hcr_coins', 'hcr_map', 'hcr_car', 'hcr_upgrades',
+      BEST_MAP_KEY, BEST_COMBO_KEY, RUN_KEY
+    ]);
+  }
   function cleanBests(v){
     const out = {};
     if (v && typeof v === 'object' && !Array.isArray(v)){
