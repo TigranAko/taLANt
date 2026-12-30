@@ -65,11 +65,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`; при запуске задачи `*Release*` без
 них Gradle падает с понятной ошибкой.
 
-> **Статус проверки:** в текущем Termux-окружении репозитория по-прежнему нет
-> `java`, `gradle` и Android SDK (доступен только `adb`), поэтому локальная
-> Gradle-сборка здесь не запускается. APK собирается в GitHub Actions
-> (`Android CI`), а готовый APK и QR-диалог проверяются на реальном устройстве
-> TECNO KG5m (Android 11) через ADB.
+> **Статус проверки:** в текущем Termux-окружении установлен JDK 17
+> (`java`, `keytool`), но нет `gradle` и Android SDK (доступен только `adb`),
+> поэтому локальная Gradle-сборка здесь не запускается. APK собирается в
+> GitHub Actions (`Android CI`), а готовый APK и QR-диалог проверяются на
+> реальном устройстве TECNO KG5m (Android 11) через ADB.
 
 ## CI/CD (GitHub Actions)
 
@@ -107,30 +107,64 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
     ветки `main`, запрещающей push от `GITHUB_TOKEN`, понадобится отдельный
     PAT (например `RELEASE_TOKEN`) для PSR и checkout.
 
-Secrets для подписанного release APK:
+Secrets для подписанного release APK (Settings → Secrets and variables →
+Actions):
 
 | Secret | Назначение |
 | --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | release-keystore в base64 (`base64 -w0 release.keystore`) |
+| `ANDROID_KEYSTORE_BASE64` | release-keystore в base64 (`base64 -w0 ~/release.jks`) |
 | `ANDROID_KEYSTORE_PASSWORD` | пароль keystore |
-| `ANDROID_KEY_ALIAS` | имя ключа |
+| `ANDROID_KEY_ALIAS` | имя ключа (например `gameslan`) |
 | `ANDROID_KEY_PASSWORD` | пароль ключа |
+
+### Создание keystore и настройка signing secrets
+
+Нужен JDK 17: `keytool -help` должен работать (в Termux:
+`pkg install -y openjdk-17`). Keystore и пароли создаются **вне репозитория**;
+никогда не коммитьте `release.jks`, пароли или их base64 в git.
+
+```bash
+keytool -genkeypair -v -keystore ~/release.jks -alias gameslan \
+  -keyalg RSA -keysize 2048 -validity 10000
+```
+
+`keytool` запросит пароль keystore и ключа. В JDK 17 используется формат
+PKCS12, поэтому пароль ключа должен совпадать с паролем keystore. Затем
+установите четыре secrets и проверьте список:
+
+```bash
+base64 -w 0 ~/release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD   # вставить пароль keystore
+printf '%s' 'gameslan' | gh secret set ANDROID_KEY_ALIAS
+gh secret set ANDROID_KEY_PASSWORD        # вставить пароль ключа
+gh secret list                            # должно быть 4 записи
+```
+
+> **Важно:** `release.jks` и пароли нужно сразу сохранить в надёжном месте
+> (менеджер паролей и зашифрованный бэкап). Потеря keystore или паролей делает
+> невозможным выпуск обновлений приложения с той же подписью. Пример
+> копирования в безопасное место (не в git):
+> `cp ~/release.jks /path/to/secure-backup/release.jks`.
 
 Для автоматического выпуска версии (CD):
 
 1. Влить PR в `main` с обычным Conventional Commit, например
    `feat(android): ...` или `fix(games): ...`.
 2. Workflow `Android Release` сам определит следующую версию по истории
-   коммитов, обновит `android/version.properties` и `CHANGELOG.md`, создаст тег
-   `v<version>`, соберёт подписанный `games-lan-<version>-release.apk` и
-   опубликует GitHub Release.
+   коммитов, обновит `android/version.properties` и `CHANGELOG.md` (включая
+   `versionName`; вручную его менять не нужно), создаст тег `v<version>`,
+   соберёт подписанный `games-lan-<version>-release.apk` и опубликует GitHub
+   Release.
 
-Первый релиз `1.0.0` или ручной выпуск (например, patch без новых коммитов):
+Первый релиз или ручной выпуск (например, patch без новых коммитов):
 
 ```bash
 gh workflow run android-release.yml -f force=auto
 # или принудительно:
 gh workflow run android-release.yml -f force=patch
+# дождаться завершения:
+gh run list --workflow="Android Release" --limit 5
+gh run watch <run-id>
 ```
 
 Сборка выполняется на GitHub-hosted раннере с интернетом (Chaquopy скачивает
