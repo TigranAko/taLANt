@@ -48,15 +48,18 @@
   `android/version-from-file.sh` — из файла версии;
   документация — `android/README.md`.
 - `.github/workflows/android-ci.yml` — CI-сборка debug APK и upload artifact;
-  `.github/workflows/android-release.yml` — CD-конвейер релизов: при изменении
-  `android/version.properties` в `main` автоматически создаёт тег, собирает
-  подписанный release APK и публикует GitHub Release (без secrets авторелиз
-  пропускается с предупреждением); поддерживает ручной `workflow_dispatch` с
-  `release_tag` и выпуск по тегам `v*`. Для релиза обязательны secrets
+  `.github/workflows/android-release.yml` — CD-конвейер релизов на
+  `python-semantic-release/python-semantic-release@v10.7.0` (конфиг в
+  `pyproject.toml`, только CI, без runtime-зависимостей): при push в `main`
+  PSR определяет версию по Conventional Commits, обновляет
+  `android/version.properties` и `CHANGELOG.md`, собирает подписанный release
+  APK, проверяет подпись `apksigner verify --print-certs`, ставит тег
+  `v<version>` и публикует `games-lan-<version>-release.apk` в GitHub Release
+  и artifact; ручной `workflow_dispatch` поддерживает `force`
+  (`auto`/`patch`/`minor`/`major`). Для релиза обязательны secrets
   `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-  `ANDROID_KEY_PASSWORD`, собирается подписанный release APK с проверкой
-  `apksigner verify --print-certs` и именем `games-lan-<version>-release.apk`;
-  для `workflow_dispatch` без `release_tag` и secrets допустим debug fallback.
+  `ANDROID_KEY_PASSWORD`; без secrets авторелиз из `main` пропускается с
+  предупреждением, ручной запуск падает с ошибкой.
 
 ## 3. Запуск и тесты
 

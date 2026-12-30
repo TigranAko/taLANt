@@ -137,6 +137,33 @@ class VersionFileTests(unittest.TestCase):
             self.assertTrue(result.stderr.strip())
 
 
+class SemanticReleaseConfigTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.path = ROOT / "pyproject.toml"
+
+    def test_pyproject_configures_semantic_release(self) -> None:
+        self.assertTrue(self.path.is_file(), self.path)
+        text = self.path.read_text(encoding="utf-8")
+        for marker in (
+            "[tool.semantic_release]",
+            'tag_format = "v{version}"',
+            'commit_parser = "conventional"',
+            'commit_message = "chore(release): {version} [skip ci]"',
+            '"android/version.properties:versionName:nf"',
+            "[tool.semantic_release.branches.main]",
+            'match = "(main|master)"',
+            "prerelease = false",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, text)
+
+    def test_semantic_release_has_no_runtime_dependencies(self) -> None:
+        text = self.path.read_text(encoding="utf-8")
+        self.assertNotIn("[project]", text)
+        self.assertNotIn("dependencies", text)
+
+
 class AndroidCiConfigTests(unittest.TestCase):
     def test_android_ci_workflow_builds_and_uploads_debug_apk(self) -> None:
         path = ROOT / ".github" / "workflows" / "android-ci.yml"
@@ -161,83 +188,118 @@ class AndroidCiConfigTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, text)
 
-    def test_android_release_workflow_publishes_apks_on_tags(self) -> None:
+    def test_android_release_workflow_uses_semantic_release_cd(self) -> None:
         path = ROOT / ".github" / "workflows" / "android-release.yml"
         self.assertTrue(path.is_file(), path)
         text = path.read_text(encoding="utf-8")
         for marker in (
-            "tags:",
-            "'v*'",
+            "name: Android Release",
+            "push:",
             "branches:",
             "main",
-            "android/version.properties",
             "workflow_dispatch:",
-            "release_tag:",
+            "force:",
+            "default: auto",
+            "- auto",
+            "- patch",
+            "- minor",
+            "- major",
             "contents: write",
+            "concurrency:",
+            "fetch-depth: 0",
+            "python-semantic-release/python-semantic-release@v10.7.0",
+            "github_token: ${{ secrets.GITHUB_TOKEN }}",
+            "no_operation_mode: 'true'",
+            "build: 'false'",
+            "commit: 'false'",
+            "tag: 'false'",
+            "push: 'false'",
+            "changelog: 'false'",
+            "vcs_release: 'false'",
+            "steps.secrets.outputs.ready == 'true'",
+            "steps.plan.outputs.released == 'true'",
             "ANDROID_HOME",
             "sdkmanager --install \"platforms;android-34\" \"build-tools;34.0.0\"",
-            "gradle :app:assembleDebug",
             "gradle :app:assembleRelease",
             "ANDROID_KEYSTORE_BASE64",
             "ANDROID_KEYSTORE_PASSWORD",
             "ANDROID_KEY_ALIAS",
             "ANDROID_KEY_PASSWORD",
-            "softprops/action-gh-release",
             "android/version-from-tag.sh",
-            "android/version-from-file.sh",
-            "ANDROID_VERSION_NAME: ${{ needs.plan.outputs.version_name }}",
-            "ANDROID_VERSION_CODE: ${{ needs.plan.outputs.version_code }}",
-            "EVENT_NAME: ${{ github.event_name }}",
-            "REF_NAME: ${{ github.ref_name }}",
-            "INPUT_RELEASE_TAG: ${{ inputs.release_tag }}",
-            "fetch-depth: 2",
-            "git ls-remote",
-            "git cat-file -e",
-            "steps.signing.outputs.signed != 'true'",
+            "ANDROID_VERSION_NAME=$VERSION_NAME",
+            "ANDROID_VERSION_CODE=$VERSION_CODE",
             "apksigner",
             "verify --verbose --print-certs",
             '"dist/games-lan-${VERSION}-release.apk"',
-            "games-lan-${{ needs.plan.outputs.version_name }}-apk",
-            "tag_name: ${{ needs.plan.outputs.release_tag }}",
-            "target_commitish: ${{ github.sha }}",
-            "fail_on_unmatched_files: true",
+            "games-lan-${{ steps.plan.outputs.version }}-apk",
+            "actions/upload-artifact",
+            "gh release upload",
+            "--clobber",
             "::error::",
+            "::warning::",
             "exit 1",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, text)
 
-    def test_release_workflow_requires_signing_for_tags(self) -> None:
+    def test_release_workflow_builds_and_verifies_apk_before_publishing(self) -> None:
         text = (ROOT / ".github" / "workflows" / "android-release.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("Verify release signing secrets", text)
-        self.assertIn("missing+=(\"$name\")", text)
-        self.assertIn("Для release-тега", text)
-        self.assertIn(
-            "if: needs.plan.outputs.is_release == 'true'",
-            text,
-        )
-        self.assertIn(
-            "if: steps.signing.outputs.signed != 'true' && needs.plan.outputs.is_release != 'true'",
-            text,
-        )
+        plan_pos = text.index("Plan semantic release")
+        build_pos = text.index("gradle :app:assembleRelease")
+        verify_pos = text.index("Verify release APK signature")
+        prepare_pos = text.index("Prepare release artifacts")
+        publish_pos = text.index("Publish semantic release")
+        upload_pos = text.index("Attach APK to GitHub Release")
+        self.assertLess(plan_pos, build_pos)
+        self.assertLess(build_pos, verify_pos)
+        self.assertLess(verify_pos, prepare_pos)
+        self.assertLess(prepare_pos, publish_pos)
+        self.assertLess(publish_pos, upload_pos)
 
-    def test_release_workflow_is_cd_for_main_version_bumps(self) -> None:
+    def test_release_workflow_drops_legacy_manual_tag_and_debug_paths(self) -> None:
         text = (ROOT / ".github" / "workflows" / "android-release.yml").read_text(
             encoding="utf-8"
         )
         for marker in (
-            "needs: plan",
-            "if: needs.plan.outputs.should_build == 'true'",
-            "IS_RELEASE=true",
-            "SHOULD_BUILD=false",
-            "::warning::",
-            "secrets подписи Android",
-            "RELEASE_TAG=\"v${VERSION_NAME}\"",
-            "Релиз версии",
-            "не изменилась",
-            "уже существует",
+            "gradle :app:assembleDebug",
+            "release_tag:",
+            "softprops/action-gh-release",
+            "version-from-file.sh",
+            "tags:",
+            "paths:",
+        ):
+            with self.subTest(marker=marker):
+                self.assertNotIn(marker, text)
+
+    def test_release_workflow_requires_signing_secrets(self) -> None:
+        text = (ROOT / ".github" / "workflows" / "android-release.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("Check release signing secrets", text)
+        self.assertIn("missing+=(\"$name\")", text)
+        self.assertIn("Для ручного релиза не заданы secrets", text)
+        self.assertIn("echo \"ready=false\" >> \"$GITHUB_OUTPUT\"", text)
+        self.assertIn("echo \"ready=true\" >> \"$GITHUB_OUTPUT\"", text)
+        self.assertIn("\"$EVENT_NAME\" = \"push\"", text)
+        self.assertIn("Релиз пропущен: не заданы secrets подписи Android", text)
+
+    def test_release_workflow_defaults_semantic_release_to_main(self) -> None:
+        text = (ROOT / ".github" / "workflows" / "android-release.yml").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "Ensure release runs from main",
+            "github.ref_name != 'main'",
+            "git_committer_name: \"github-actions\"",
+            "git_committer_email: \"actions@users.noreply.github.com\"",
+            "commit: 'true'",
+            "tag: 'true'",
+            "push: 'true'",
+            "vcs_release: 'true'",
+            "Verify released tag matches plan",
+            "steps.release.outputs.tag",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, text)
@@ -316,11 +378,16 @@ class AndroidCiConfigTests(unittest.TestCase):
             "version-from-tag.sh",
             "version-from-file.sh",
             "version.properties",
+            "pyproject.toml",
+            "python-semantic-release",
+            "v10.7.0",
+            "Conventional Commits",
+            "CHANGELOG.md",
+            "force",
             "apksigner",
             "games-lan-<version>-release.apk",
-            "fallback",
-            "release_tag",
             "push в `main`",
+            "::warning::",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, text)

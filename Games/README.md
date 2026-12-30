@@ -144,15 +144,16 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Нужны JDK 17, Android SDK 34, Gradle 8.7+ и Python для Chaquopy. Для CI/CD
 есть GitHub Actions: `android-ci.yml` собирает debug APK на PR/push, а
-`android-release.yml` — CD-конвейер релизов. При изменении версии в
-`android/version.properties` и push в `main` он сам берёт версию через
-`android/version-from-file.sh`, требует secrets подписи, собирает подписанный
-release APK, проверяет подпись через `apksigner`, создаёт тег и публикует
-`games-lan-<version>-release.apk` в GitHub Release и artifact (если secrets не
-настроены — пропускает авторелиз с предупреждением). Также работают ручной
-`workflow_dispatch` с `release_tag` и прежний выпуск по тегам `v*`
-(`v1.2.3` → `1.2.3`, `versionCode=10203`); без подписи тег падает с ошибкой.
-Подробности, разрешения и ограничения — в
+`android-release.yml` — CD-конвейер релизов на
+`python-semantic-release/python-semantic-release@v10.7.0` (конфиг в
+`pyproject.toml`). При push в `main` PSR определяет версию по Conventional
+Commits, обновляет `android/version.properties` и `CHANGELOG.md`, собирает
+подписанный release APK, проверяет подпись через `apksigner`, создаёт тег
+`v<version>` и публикует `games-lan-<version>-release.apk` в GitHub Release и
+artifact. Без secrets подписи авторелиз из `main` пропускается с
+предупреждением (`::warning::`); ручной `workflow_dispatch` с параметром
+`force` (`auto`/`patch`/`minor`/`major`) требует secrets и падает с понятной
+ошибкой. Подробности, разрешения и ограничения — в
 [`../android/README.md`](../android/README.md). В текущем Termux-окружении без
 Java, Gradle и Android SDK локальная сборка APK не запускается, но APK
 собирается в GitHub Actions и проверен на TECNO KG5m (Android 11).

@@ -55,14 +55,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Версия по умолчанию берётся из `android/version.properties`
 (`versionName=1.0.0`; `versionCode` вычисляется как
-`major*10000 + minor*100 + patch` — для `1.0.0` это `10000`). Для
-детерминированной сборки версии из тега можно задать переменные окружения
-`ANDROID_VERSION_NAME` и `ANDROID_VERSION_CODE` (их подставляет release-workflow
-через `android/version-from-tag.sh`: тег `v1.2.3` → `versionName=1.2.3`,
-`versionCode=10203`). Подписанная release-сборка требует одновременно
-`ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и
-`ANDROID_KEY_PASSWORD`; при запуске задачи `*Release*` без них Gradle падает с
-понятной ошибкой.
+`major*10000 + minor*100 + patch` — для `1.0.0` это `10000`). В CI эту версию
+обновляет Python Semantic Release; локально её можно проверить через
+`android/version-from-file.sh`. Для детерминированной сборки из тега задаются
+переменные окружения `ANDROID_VERSION_NAME` и `ANDROID_VERSION_CODE` (их
+подставляет release-workflow через `android/version-from-tag.sh`: тег `v1.2.3`
+→ `versionName=1.2.3`, `versionCode=10203`). Подписанная release-сборка требует
+одновременно `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`; при запуске задачи `*Release*` без
+них Gradle падает с понятной ошибкой.
 
 > **Статус проверки:** в текущем Termux-окружении репозитория по-прежнему нет
 > `java`, `gradle` и Android SDK (доступен только `adb`), поэтому локальная
@@ -79,34 +80,32 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
   вручную (`workflow_dispatch`). Ставит JDK 17, Python 3.10, Android SDK 34,
   Gradle 8.7, собирает `gradle :app:assembleDebug` и публикует artifact
   `games-lan-debug-apk` с файлом `app-debug.apk`.
-- `.github/workflows/android-release.yml` — CD-конвейер релизов:
-  - **автоматический выпуск при push в `main`**: workflow запускается при
-    изменении `android/version.properties`, читает версию через
-    `android/version-from-file.sh` и, если `versionName` изменился, а тега
-    `v<version>` ещё нет, собирает подписанный release APK, создаёт тег,
-    GitHub Release и artifact. Если версия не изменилась или тег уже
-    существует, сборка пропускается; если secrets подписи не настроены,
-    автоматический релиз из `main` пропускается с предупреждением
-    (`::warning::`), чтобы обычный merge не ломал CI;
-  - **ручной выпуск из ветки `main`**: `workflow_dispatch` с параметром
-    `release_tag` (например `v1.0.0`) проверяет тег через
-    `android/version-from-tag.sh`, требует secrets подписи, собирает release
-    APK и создаёт GitHub Release; пустой `release_tag` — debug fallback без
-    релиза;
-  - **выпуск по тегу `v*`** (например `v1.0.0`) — прежний способ: версия
-    вычисляется скриптом `android/version-from-tag.sh` (`versionName` из тега,
-    `versionCode` — `major*10000 + minor*100 + patch`), обязательны все четыре
-    secrets подписи — при отсутствии любого workflow падает с понятной ошибкой
-    и не публикует неподписанный release;
-  - собирается подписанный `gradle :app:assembleRelease`, подпись проверяется
-    через `apksigner verify --verbose --print-certs`;
-  - APK копируется как `games-lan-<version>-release.apk`, загружается
-    artifact `games-lan-<version>-apk` и прикрепляется к GitHub Release.
-
-  Для ручного `workflow_dispatch` без `release_tag` и без secrets допустим
-  fallback: собирается debug APK (`games-lan-1.0.0-dev-debug.apk`) и
-  загружается только artifact, GitHub Release не создаётся. Если при
-  `workflow_dispatch` заданы все secrets, собирается подписанный release APK.
+- `.github/workflows/android-release.yml` — CD-конвейер релизов на основе
+  `python-semantic-release/python-semantic-release@v10.7.0` (конфигурация в
+  `pyproject.toml`, runtime-зависимостей проект не получает):
+  - запускается на push в `main`, поэтому версия определяется по
+    **Conventional Commits** с момента последнего тега (`fix` → patch,
+    `feat` → minor, `BREAKING CHANGE` → major); первый релиз без тегов —
+    `v1.0.0`;
+  - PSR в режиме `no_operation_mode` вычисляет план (`released`, `version`,
+    `tag`); если релиз не нужен, workflow завершается без сборки;
+  - если релиз нужен, из тега через `android/version-from-tag.sh` считаются
+    `versionName`/`versionCode`, собирается подписанный
+    `gradle :app:assembleRelease`, подпись проверяется через
+    `apksigner verify --verbose --print-certs`, APK копируется как
+    `games-lan-<version>-release.apk` и загружается artifact
+    `games-lan-<version>-apk`;
+  - только после успешной сборки PSR обновляет `android/version.properties` и
+    `CHANGELOG.md`, делает релизный commit (`chore(release): <version> [skip ci]`),
+    ставит тег `v<version>`, пушит его и создаёт GitHub Release с release
+    notes; затем APK прикрепляется к Release через `gh release upload`;
+  - ручной запуск: `workflow_dispatch` из `main` с полем `force`
+    (`auto`, `patch`, `minor` или `major`);
+  - без secrets подписи обычный `push` в `main` пропускает релиз с
+    предупреждением (`::warning::`), чтобы merge не ломал CI; ручной
+    `workflow_dispatch` без secrets падает с понятной ошибкой. При защите
+    ветки `main`, запрещающей push от `GITHUB_TOKEN`, понадобится отдельный
+    PAT (например `RELEASE_TOKEN`) для PSR и checkout.
 
 Secrets для подписанного release APK:
 
@@ -119,22 +118,19 @@ Secrets для подписанного release APK:
 
 Для автоматического выпуска версии (CD):
 
-1. Изменить `versionName` в `android/version.properties`, например на `1.0.1`.
-2. Влить изменение в `main` (обычный PR/merge).
-3. Workflow `Android Release` сам создаст тег `v1.0.1`, соберёт подписанный
-   `games-lan-1.0.1-release.apk` и опубликует GitHub Release.
+1. Влить PR в `main` с обычным Conventional Commit, например
+   `feat(android): ...` или `fix(games): ...`.
+2. Workflow `Android Release` сам определит следующую версию по истории
+   коммитов, обновит `android/version.properties` и `CHANGELOG.md`, создаст тег
+   `v<version>`, соберёт подписанный `games-lan-<version>-release.apk` и
+   опубликует GitHub Release.
 
-Первый релиз текущей версии `1.0.0` или ручной выпуск без локального тега:
-
-```bash
-gh workflow run android-release.yml -f release_tag=v1.0.0
-```
-
-По-прежнему поддерживается выпуск пушем тега:
+Первый релиз `1.0.0` или ручной выпуск (например, patch без новых коммитов):
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+gh workflow run android-release.yml -f force=auto
+# или принудительно:
+gh workflow run android-release.yml -f force=patch
 ```
 
 Сборка выполняется на GitHub-hosted раннере с интернетом (Chaquopy скачивает
@@ -211,6 +207,7 @@ android/
 ├── settings.gradle.kts
 ├── build.gradle.kts
 ├── gradle.properties
+├── (корень репозитория: pyproject.toml — конфиг Python Semantic Release)
 ├── version.properties
 ├── version-from-tag.sh
 ├── version-from-file.sh
