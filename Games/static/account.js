@@ -481,7 +481,7 @@
       var progressNames = (state.progress || []).map(function (p) { return p.game; });
       var gamesMap = {
         'snake': 'Змейка', 'tanki': 'Танчики', 'chess': 'Шахматы', 'sea-battle': 'Морской бой',
-        'solitaire': 'Косынка', 'hill-climb': 'Hill Climb Racing', 'subway-runner': 'Subway Runner'
+        'solitaire': 'Косынка', 'hill-climb': 'Горный заезд', 'subway-runner': 'Subway Runner'
       };
       var progressHtml = progressNames.length
         ? 'Сохранённый прогресс: <b>' + escapeHtml(progressNames.map(function (g) { return gamesMap[g] || g; }).join(', ')) + '</b>.'
