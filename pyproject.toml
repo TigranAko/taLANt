@@ -1,0 +1,12 @@
+# Конфигурация CI-релиза (Python Semantic Release). Runtime-зависимостей нет.
+[tool.semantic_release]
+tag_format = "v{version}"
+commit_parser = "conventional"
+commit_message = "chore(release): {version} [skip ci]"
+version_variables = [
+    "android/version.properties:versionName:nf",
+]
+
+[tool.semantic_release.branches.main]
+match = "(main|master)"
+prerelease = false
