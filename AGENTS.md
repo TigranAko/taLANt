@@ -43,15 +43,20 @@
   WebView-портал, foreground service с WakeLock/WifiLock, встроенный
   QR-генератор на чистом Kotlin (без новых зависимостей), Gradle-задачи
   копируют runtime-файлы из `Games/` без дублирования исходников;
-  `android/version-from-tag.sh` вычисляет `versionName`/`versionCode` из тега;
+  `android/version.properties` задаёт версию по умолчанию,
+  `android/version-from-tag.sh` вычисляет `versionName`/`versionCode` из тега,
+  `android/version-from-file.sh` — из файла версии;
   документация — `android/README.md`.
 - `.github/workflows/android-ci.yml` — CI-сборка debug APK и upload artifact;
-  `.github/workflows/android-release.yml` — сборка APK по тегам `v*` с версией
-  из тега и публикация в GitHub Release: для тега обязательны secrets
+  `.github/workflows/android-release.yml` — CD-конвейер релизов: при изменении
+  `android/version.properties` в `main` автоматически создаёт тег, собирает
+  подписанный release APK и публикует GitHub Release (без secrets авторелиз
+  пропускается с предупреждением); поддерживает ручной `workflow_dispatch` с
+  `release_tag` и выпуск по тегам `v*`. Для релиза обязательны secrets
   `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
   `ANDROID_KEY_PASSWORD`, собирается подписанный release APK с проверкой
   `apksigner verify --print-certs` и именем `games-lan-<version>-release.apk`;
-  для `workflow_dispatch` без secrets допустим debug fallback.
+  для `workflow_dispatch` без `release_tag` и secrets допустим debug fallback.
 
 ## 3. Запуск и тесты
 
