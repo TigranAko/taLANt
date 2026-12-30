@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
-<title>Hill Climb Racing — Кавказ</title>
+<title>Горный заезд — Кавказ</title>
 <style>
   :root{
-    --glass:rgba(9,17,30,.55);
-    --edge:rgba(255,255,255,.16);
+    --glass:rgba(9,17,30,.58);
+    --edge:rgba(255,255,255,.17);
     --gold:#ffc443;
     --orange:#ff7a2f;
     --deep:#0b1220;
+    --tap:44px;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   [hidden]{display:none!important}
@@ -19,12 +20,15 @@
     font-family:"Trebuchet MS","Segoe UI",system-ui,-apple-system,sans-serif;
     user-select:none;-webkit-user-select:none;overscroll-behavior:none}
   canvas{position:fixed;inset:0;display:block;touch-action:none}
+  .vignette{position:fixed;inset:0;z-index:2;pointer-events:none;
+    background:radial-gradient(ellipse at 50% 52%,rgba(0,0,0,0) 42%,rgba(4,10,20,.38) 100%)}
   :focus-visible{outline:2px solid #ffd66b;outline-offset:2px}
+  .account-slot button,.account-slot a{min-height:44px}
 
   /* ---------------- HUD ---------------- */
   #hud{position:fixed;inset:0;z-index:5;pointer-events:none;
     display:flex;justify-content:space-between;align-items:flex-start;
-    padding:calc(12px + env(safe-area-inset-top)) 14px 0}
+    padding:calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 0 calc(14px + env(safe-area-inset-left))}
   .hud-side{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   .hud-side.right{justify-content:flex-end}
   .pill{display:flex;align-items:center;gap:8px;padding:8px 15px;border-radius:999px;
@@ -37,10 +41,14 @@
   .coin{display:inline-block;width:16px;height:16px;border-radius:50%;
     background:radial-gradient(circle at 34% 28%,#fff6c4,#ffc93c 52%,#a9690a);
     border:1px solid #7d4c00;box-shadow:0 0 10px rgba(255,201,60,.55)}
-  .icon-btn{pointer-events:auto;width:42px;height:42px;border-radius:50%;
+  .icon-btn{pointer-events:auto;width:44px;height:44px;min-width:44px;min-height:44px;border-radius:50%;
+    display:inline-flex;align-items:center;justify-content:center;
     border:1px solid var(--edge);background:var(--glass);color:#f3f7ff;
     font-size:15px;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
     transition:transform .12s ease,background .12s ease}
+  @media (max-width:520px){
+    .best-pill{display:none}
+  }
   .icon-btn:hover{background:rgba(30,44,74,.8);transform:scale(1.06)}
   .icon-btn:active{transform:scale(.93)}
 
@@ -60,12 +68,16 @@
   @keyframes pulse{50%{opacity:.55}}
 
   #speedo{position:fixed;right:calc(22px + env(safe-area-inset-right));bottom:calc(138px + env(safe-area-inset-bottom));
-    z-index:5;pointer-events:none;text-align:right;font-weight:800;
-    padding:6px 14px;border-radius:999px;background:var(--glass);
+    z-index:5;pointer-events:none;text-align:right;font-weight:800;min-width:96px;
+    padding:7px 13px 8px;border-radius:16px;background:var(--glass);
     border:1px solid var(--edge);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
     box-shadow:0 6px 20px rgba(0,0,0,.25)}
   #speedo #speedVal{font-size:clamp(19px,2.6vw,26px);letter-spacing:-.5px}
   #speedo .kmh{font-size:9px;letter-spacing:1.6px;color:#c8d6ea;margin-left:4px}
+  .speedTrack{display:block;height:4px;margin-top:5px;border-radius:99px;background:rgba(255,255,255,.13);overflow:hidden}
+  .speedTrack b{display:block;height:100%;width:0;border-radius:99px;
+    background:linear-gradient(90deg,#65d6c2,#ffd24a 62%,#ff6b45);
+    box-shadow:0 0 9px rgba(255,190,70,.55);transition:width .08s linear}
 
   /* подсказка в полёте */
   #airHint{position:fixed;left:50%;top:calc(62px + env(safe-area-inset-top));z-index:6;
@@ -83,8 +95,9 @@
 
   /* pedals */
   .pedals{position:fixed;inset:auto 0 calc(18px + env(safe-area-inset-bottom)) 0;z-index:6;
-    display:flex;justify-content:space-between;padding:0 20px;pointer-events:none}
-  .pedal{pointer-events:auto;width:clamp(78px,11vw,104px);height:clamp(78px,11vw,104px);
+    display:flex;justify-content:space-between;
+    padding:0 calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left));pointer-events:none}
+  .pedal{pointer-events:auto;width:clamp(80px,11vw,104px);height:clamp(80px,11vw,104px);min-height:44px;
     border-radius:50%;border:2px solid rgba(255,255,255,.22);color:#fff;
     font-size:clamp(24px,3.4vw,32px);font-weight:900;cursor:pointer;
     background:radial-gradient(circle at 38% 30%,rgba(255,255,255,.28),rgba(255,255,255,.04) 60%),
@@ -100,7 +113,9 @@
 
   /* ---------------- overlays ---------------- */
   .overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:flex-start;justify-content:center;
-    padding:18px;background:radial-gradient(ellipse at 50% 20%,rgba(10,22,40,.16),rgba(5,10,20,.62));
+    padding:calc(18px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right))
+      calc(18px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left));
+    background:radial-gradient(ellipse at 50% 20%,rgba(10,22,40,.16),rgba(5,10,20,.62));
     -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
     overflow-y:auto;overscroll-behavior:contain;
     opacity:0;pointer-events:none;transition:opacity .25s ease}
@@ -117,11 +132,11 @@
   }
 
   .brand{margin-bottom:6px;line-height:.92}
-  .brand-top{font-size:clamp(30px,6.2vw,44px);font-weight:900;letter-spacing:2px;
+  .brand-top{font-size:clamp(28px,5.6vw,41px);font-weight:900;letter-spacing:1.2px;white-space:nowrap;
     background:linear-gradient(180deg,#fff6d6,#ffc443 55%,#ff8a2a);
     -webkit-background-clip:text;background-clip:text;color:transparent;
     filter:drop-shadow(0 4px 12px rgba(255,160,40,.35))}
-  .brand-sub{font-size:clamp(14px,2.6vw,19px);font-weight:800;letter-spacing:9px;
+  .brand-sub{font-size:clamp(13px,2.4vw,18px);font-weight:800;letter-spacing:8px;
     color:#9ddcf5;margin-top:4px;padding-left:6px}
   .tagline{margin:14px 6px 18px;font-size:14px;line-height:1.45;color:#c8d7ee}
 
@@ -132,7 +147,7 @@
   .keys b{color:#fff;font-weight:800;font-size:13px}
   .keys span{font-size:11px;color:#93a6c4;letter-spacing:.3px}
 
-  .btn{display:block;width:100%;padding:14px 18px;border-radius:14px;border:0;cursor:pointer;
+  .btn{display:block;width:100%;min-height:44px;padding:14px 18px;border-radius:14px;border:0;cursor:pointer;
     font-family:inherit;font-size:17px;font-weight:900;letter-spacing:.6px;
     transition:transform .1s ease,filter .15s ease}
   .btn.primary{color:#2a1600;background:linear-gradient(180deg,#ffd970,#ffab2e);
@@ -144,7 +159,7 @@
   .btn.ghost:hover{background:rgba(255,255,255,.1)}
   #continueBtn{margin-top:9px;border-color:rgba(255,196,67,.42);color:#ffe2a6;font-size:14px;padding:12px 16px}
   .portal-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;
-    min-height:44px;padding:10px 16px;border-radius:14px;
+    min-height:44px;padding:10px 16px;border-radius:14px; /* min-height:44px */
     background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);
     color:#dbe7f7;font-family:inherit;font-size:13px;font-weight:800;letter-spacing:.4px;
     text-decoration:none;cursor:pointer;touch-action:manipulation;
@@ -162,7 +177,7 @@
     max-height:calc(100dvh - 36px);max-height:calc(100vh - 36px)}
   .menu-tagline{margin:7px 4px 0;font-size:11px;line-height:1.4;color:#9fb2cf}
   .menu-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:13px 0 11px}
-  .menu-tab{display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 6px;
+  .menu-tab{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:10px 6px;
     border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);
     color:#c9d7ec;font-family:inherit;font-size:12.5px;font-weight:800;letter-spacing:.2px;
     cursor:pointer;transition:background .15s,border-color .15s,color .15s}
@@ -204,8 +219,9 @@
   .car-upg-chips{display:flex;gap:5px;flex:1;flex-wrap:wrap}
   .car-upg-chips i{font-style:normal;font-size:9.5px;color:#b9c8de;padding:2px 5px;border-radius:6px;
     background:rgba(255,255,255,.06);white-space:nowrap}
-  .link-btn{font-family:inherit;font-size:9.5px;font-weight:800;letter-spacing:.4px;color:#ffd66b;
-    background:none;border:0;padding:2px 0;cursor:pointer;white-space:nowrap}
+  .link-btn{display:inline-flex;align-items:center;justify-content:center;font-family:inherit;
+    min-height:44px;min-width:44px;font-size:10px;font-weight:800;letter-spacing:.4px;color:#ffd66b;
+    background:none;border:0;padding:0 8px;cursor:pointer;white-space:nowrap}
   .link-btn:hover{text-decoration:underline}
   .upg-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .upg-card{padding:9px 10px;border-radius:13px;background:rgba(255,255,255,.045);
@@ -219,9 +235,11 @@
   .upg-pips i{flex:1;height:5px;border-radius:99px;background:rgba(255,255,255,.11)}
   .upg-bottom{display:flex;align-items:center;justify-content:space-between;margin-top:7px;gap:5px}
   .upg-bottom span{font-size:9px;color:#8fa3c0;letter-spacing:.5px;white-space:nowrap}
-  .upg-btn{font-family:inherit;font-size:9px;font-weight:800;letter-spacing:.5px;color:#2a1600;
-    background:linear-gradient(180deg,#ffd970,#ffab2e);border:1px solid rgba(255,214,110,.65);border-radius:8px;
-    padding:4px 7px;cursor:pointer;white-space:nowrap;transition:filter .12s,transform .1s}
+  .upg-btn{display:inline-flex;align-items:center;justify-content:center;
+    font-family:inherit;font-size:10px;font-weight:800;letter-spacing:.4px;color:#2a1600;
+    min-height:44px;min-width:44px;background:linear-gradient(180deg,#ffd970,#ffab2e);
+    border:1px solid rgba(255,214,110,.65);border-radius:11px;
+    padding:6px 10px;cursor:pointer;white-space:nowrap;transition:filter .12s,transform .1s}
   .upg-btn:hover:not(:disabled){filter:brightness(1.08)}
   .upg-btn:active:not(:disabled){transform:translateY(1px)}
   .upg-btn:disabled{color:#8395b0;background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12);cursor:default;opacity:.8}
@@ -230,7 +248,7 @@
 
   /* выбор карты / машины */
   .pick-list{display:flex;flex-direction:column;gap:6px}
-  .pick-card{display:flex;align-items:center;gap:10px;width:100%;padding:7px 9px;border-radius:12px;
+  .pick-card{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:7px 9px;border-radius:12px;
     background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);color:inherit;
     font-family:inherit;text-align:left;cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
   .pick-card:hover{background:rgba(255,255,255,.075)}
@@ -269,31 +287,32 @@
   .reset-link{display:block;margin:9px auto 0;font-size:9px;color:#7f93b3}
   .reset-link:hover{color:#ff9b8a}
 
-  .stats{display:flex;gap:10px;margin:16px 0 8px}
-  .stat{flex:1;padding:14px 8px;border-radius:16px;background:rgba(255,255,255,.05);
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 6px}
+  .stat{padding:11px 8px 10px;border-radius:14px;background:rgba(255,255,255,.05);
     border:1px solid rgba(255,255,255,.08)}
-  .stat span{display:block;font-size:30px;font-weight:900;color:#ffd466;line-height:1}
-  .stat small{display:block;margin-top:5px;font-size:10.5px;letter-spacing:1.6px;color:#93a6c4}
+  .stat span{display:block;font-size:clamp(21px,4.2vw,28px);font-weight:900;color:#ffd466;line-height:1}
+  .stat small{display:block;margin-top:5px;font-size:9.5px;letter-spacing:1.3px;color:#93a6c4}
   .over-title{font-size:clamp(23px,4.4vw,30px);font-weight:900;letter-spacing:.4px;margin:2px 0 2px}
 
   @media (max-width:640px){
-    #hud{padding:calc(8px + env(safe-area-inset-top)) 10px 0}
+    #hud{padding:calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 0 calc(10px + env(safe-area-inset-left))}
     .hud-side{gap:6px;flex-wrap:nowrap}
     .pill{padding:6px 10px;font-size:14px;gap:5px}
     .pill .lbl{font-size:8px;letter-spacing:1.1px}
-    .icon-btn{width:36px;height:36px;font-size:13px}
+    .icon-btn{width:44px;height:44px;font-size:14px}
     .coin{width:13px;height:13px}
-    #fuelWrap{left:12px;bottom:calc(112px + env(safe-area-inset-bottom));padding:6px 11px 6px 8px}
-    #speedo{right:12px;bottom:calc(112px + env(safe-area-inset-bottom))}
+    #fuelWrap{left:calc(12px + env(safe-area-inset-left));bottom:calc(112px + env(safe-area-inset-bottom));padding:6px 11px 6px 8px}
+    #speedo{right:calc(12px + env(safe-area-inset-right));bottom:calc(112px + env(safe-area-inset-bottom));min-width:88px;padding:6px 11px 7px}
     #speedo #speedVal{font-size:20px}
     .fuelTrack{width:82px;height:9px}
-    #airHint{top:calc(52px + env(safe-area-inset-top));max-width:calc(100vw - 24px);
+    #airHint{top:calc(56px + env(safe-area-inset-top));max-width:calc(100vw - 24px);
       white-space:normal;text-align:center;font-size:10px;padding:6px 10px}
   }
   @media (max-width:560px){
     .keys{grid-template-columns:1fr 1fr}
     .card{padding:22px 18px 18px}
-    .pedal{width:74px;height:74px}
+    .pedal{width:80px;height:80px}
+    .pedals{padding:0 calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left))}
     .menu-card{padding:18px 14px 14px}
     .menu-tagline{font-size:10.5px;margin-top:6px}
     .menu-tabs{gap:6px;margin:10px 0 9px}
@@ -339,6 +358,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<div class="vignette" aria-hidden="true"></div>
 
 <div id="hud">
   <div class="hud-side left">
@@ -346,14 +366,14 @@
     <div class="pill"><i class="coin"></i><span id="coins" aria-live="polite">0</span></div>
   </div>
   <div class="hud-side right">
-    <div class="pill"><span class="lbl">РЕКОРД</span><span id="best">0</span></div>
+    <div class="pill best-pill"><span class="lbl">РЕКОРД</span><span id="best">0</span></div>
     <button type="button" class="icon-btn" id="soundBtn" title="Звук" aria-label="Включить или выключить звук" aria-pressed="false">🔊</button>
     <button type="button" class="icon-btn" id="pauseBtn" title="Пауза" aria-label="Пауза">❚❚</button>
   </div>
 </div>
 
 <div id="fuelWrap"><span class="fuelIco">⛽</span><div class="fuelTrack"><div class="fuelFill" id="fuelFill"></div></div></div>
-<div id="speedo"><span id="speedVal">0</span><span class="kmh">КМ/Ч</span></div>
+<div id="speedo"><span id="speedVal">0</span><span class="kmh">КМ/Ч</span><i class="speedTrack"><b id="speedFill"></b></i></div>
 <div id="airHint" role="status" aria-live="polite"><span class="ah-ico">✈</span><span id="airHintText">В полёте: газ — нос вверх, тормоз — нос вниз</span></div>
 
 <div class="pedals" id="pedals">
@@ -364,10 +384,10 @@
 <div class="overlay show" id="menu" role="dialog" aria-modal="true" aria-label="Главное меню">
   <div class="card menu-card">
     <div class="brand">
-      <div class="brand-top">HILL CLIMB</div>
+      <div class="brand-top">ГОРНЫЙ ЗАЕЗД</div>
       <div class="brand-sub" id="brandMap">КАВКАЗ</div>
     </div>
-    <p class="tagline menu-tagline">Газуй по горам, собирай монеты, заправляйся и не перевернись.</p>
+    <p class="tagline menu-tagline">Собственный аркадный заезд по бескрайним холмам: газ, баланс, монеты и полный бак.</p>
     <div class="account-slot" data-account-widget></div>
 
     <div class="menu-tabs" id="menuTabs" role="tablist" aria-label="Разделы меню">
@@ -419,6 +439,8 @@
     <div class="stats">
       <div class="stat"><span id="overDist">0</span><small>МЕТРОВ</small></div>
       <div class="stat"><span id="overCoins">0</span><small>МОНЕТ</small></div>
+      <div class="stat"><span id="overAir">0 с</span><small>В ВОЗДУХЕ</small></div>
+      <div class="stat"><span id="overSpeed">0</span><small>МАКС. КМ/Ч</small></div>
     </div>
     <p class="crash-tip" id="overTip">В полёте выравнивай машину газом и тормозом.</p>
     <div class="bestline">Рекорд карты: <b id="overBest">0</b> м</div>
@@ -457,7 +479,7 @@
   const ctx = canvas.getContext('2d');
   let vw = 0, vh = 0, dpr = 1;
   function resize(){
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     vw = window.innerWidth;
     vh = window.innerHeight;
     canvas.width  = Math.max(1, Math.round(vw*dpr));
@@ -467,13 +489,15 @@
   }
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
   resize();
 
   /* кэш градиентов и рендер-состояния: пересоздаётся при смене размера/карты/машины */
-  let gfx = { mapId:null, carId:null, w:0, h:0, grads:{} };
+  let gfx = { mapId:null, carId:null, w:0, h:0, dpr:0, grads:{} };
   function ensureGfx(){
-    if (gfx.mapId !== activeMap.id || gfx.carId !== activeCar.id || gfx.w !== vw || gfx.h !== vh){
-      gfx = { mapId:activeMap.id, carId:activeCar.id, w:vw, h:vh, grads:{} };
+    if (gfx.mapId !== activeMap.id || gfx.carId !== activeCar.id ||
+        gfx.w !== vw || gfx.h !== vh || gfx.dpr !== dpr){
+      gfx = { mapId:activeMap.id, carId:activeCar.id, w:vw, h:vh, dpr, grads:{} };
     }
   }
   function cachedGrad(key, make){
@@ -486,19 +510,20 @@
   const GRAV      = 1500;   // px / s^2
   const WHEEL_R   = 19;
   const CAR_INERTIA = 1900;
+  const COM_Y     = 6;      // центр масс ниже геометрического центра кузова
   const W_MASS    = 0.34;
   const W_INERTIA = 0.5*W_MASS*WHEEL_R*WHEEL_R;   // диск
   const SUSP_L    = 24;
   const SUSP_K    = 175;
-  const SUSP_C_COMP = 9;    // сжатие
-  const SUSP_C_REB  = 13;   // отбой (жёстче сжатия)
+  const SUSP_C_COMP = 10.5; // сжатие
+  const SUSP_C_REB  = 14.5; // отбой (жёстче сжатия)
   const LAT_K     = 3000;
   const LAT_C     = 65;
-  const ENGINE_TORQUE = 24000;   // базовый суммарный момент на оба моста
-  const ENGINE_OMEGA  = 95;      // рад/с — базовая отсечка
+  const ENGINE_TORQUE = 25500;   // базовый суммарный момент на оба моста
+  const ENGINE_OMEGA  = 98;      // рад/с — базовая отсечка
   const BRAKE_TORQUE  = 42000;
   const MU            = 1.18;    // базовый коэффициент сцепления
-  const AIR_TORQUE    = 8.0;     // управление наклоном в полёте (рад/с²)
+  const AIR_TORQUE    = 8.4;     // управление наклоном в полёте (рад/с²)
   const PX_PER_M  = 40;
   const MAX_LEVEL = 5;
   const RUN_KEY = 'hcr_run';
@@ -513,7 +538,7 @@
   /* ======================= данные: карты ======================= */
   const MAPS = [
     {
-      id:'caucasus', name:'Кавказ', icon:'🏔', coinBonus:0,
+      id:'caucasus', name:'Кавказ', icon:'🏔', coinBonus:0, surface:'grass', grip:1.00, roll:0.014,
       short:'Бесконечные холмы, сосны и снежные хребты',
       note:'Классические горы: пологие подъёмы чередуются с резкими гребнями. Хорошо для первых заездов.',
       hills:[[147,0.00190,0.80],[66,0.00405,2.60],[25,0.00895,4.40],[8,0.01910,1.70]],
@@ -530,11 +555,14 @@
         ],
         ground:['#93d45c','#7cb04b','#a2734a','#825734','#4b311e'],
         edgeDark:'rgba(64,102,38,.6)', edgeLight:'#b9e071',
-        rock:'rgba(60,44,30,.55)', grass:'rgba(60,110,40,.85)', tree:'mix'
+        rock:'rgba(60,44,30,.55)', grass:'rgba(60,110,40,.85)', tree:'mix',
+        surface:'grass', weather:'pollen', dust:'176,142,96',
+        soilFleck:'rgba(255,226,170,.16)', soilLine:'rgba(42,28,14,.30)',
+        haze:'rgba(255,241,214,.13)', snowCap:false
       }
     },
     {
-      id:'dunes', name:'Дюны', icon:'🏜', coinBonus:-1,
+      id:'dunes', name:'Дюны', icon:'🏜', coinBonus:-1, surface:'sand', grip:0.94, roll:0.021,
       short:'Плавные барханы, жаркое солнце и кактусы',
       note:'Широкие песчаные волны разгоняют машину, но не дают цепляться за склон. Держи скорость.',
       hills:[[112,0.00145,0.30],[52,0.00320,2.20],[16,0.00680,4.10],[5,0.01550,1.30]],
@@ -551,11 +579,14 @@
         ],
         ground:['#f0d98d','#e2c067','#c79a4d','#a37638','#654321'],
         edgeDark:'rgba(154,108,44,.6)', edgeLight:'#f8e6a8',
-        rock:'rgba(120,82,36,.5)', grass:'rgba(138,112,52,.55)', tree:'cactus'
+        rock:'rgba(120,82,36,.5)', grass:'rgba(138,112,52,.55)', tree:'cactus',
+        surface:'sand', weather:'sand', dust:'226,196,130',
+        soilFleck:'rgba(255,236,184,.20)', soilLine:'rgba(108,70,28,.25)',
+        haze:'rgba(255,224,164,.17)', snowCap:false
       }
     },
     {
-      id:'alps', name:'Альпы', icon:'⛰', coinBonus:1,
+      id:'alps', name:'Альпы', icon:'⛰', coinBonus:1, surface:'snow', grip:0.89, roll:0.018,
       short:'Крутые снежные склоны, ледники и ели',
       note:'Крутые склоны и глубокие спуски. Зато монеты здесь дороже — хорошая карта для прокачки.',
       hills:[[145,0.00200,1.00],[68,0.00420,2.85],[26,0.00900,4.10],[9,0.01950,1.35]],
@@ -572,7 +603,10 @@
         ],
         ground:['#f4f8fb','#d9e7f0','#8fa9ba','#647f92','#354a5d'],
         edgeDark:'rgba(118,144,163,.6)', edgeLight:'#ffffff',
-        rock:'rgba(82,104,120,.5)', grass:'rgba(150,180,198,.6)', tree:'snow'
+        rock:'rgba(82,104,120,.5)', grass:'rgba(150,180,198,.6)', tree:'snow',
+        surface:'snow', weather:'snow', dust:'236,246,255',
+        soilFleck:'rgba(232,246,255,.22)', soilLine:'rgba(64,92,116,.24)',
+        haze:'rgba(226,244,255,.18)', snowCap:true
       }
     }
   ];
@@ -784,8 +818,11 @@
   let bestsDirty = false;
   let lastCheckpoint = null;
   let pendingCheckpoint = null;
+  let runAirTime = 0;
+  let runTopSpeed = 0;
+  let landingSfxAt = -10;
 
-  const camera = { x: START_X, y: 0, zoom: 1 };
+  const camera = { x: START_X, y: 0, zoom: 1, look: 90, lookY: 0 };
 
   const car = { x:0, y:0, vx:0, vy:0, a:0, av:0 };
   const wheels = [
@@ -804,6 +841,7 @@
   const cans  = [];
   const particles = [];
   const floaters = [];
+  const tracks = [];
   let spawnCursor = 900;
   let lastCanX = 900;
   let nextCanX = CAN_FIRST_X;
@@ -839,6 +877,10 @@
     cans.length = 0;
     particles.length = 0;
     floaters.length = 0;
+    tracks.length = 0;
+    runAirTime = 0;
+    runTopSpeed = 0;
+    landingSfxAt = -10;
     spawnCursor = 900;
     lastCanX = 900;
     nextCanX = CAN_FIRST_X;
@@ -871,10 +913,12 @@
       const c = Math.cos(car.a), s = Math.sin(car.a);
       w.x = car.x + c*w.lx - s*w.ly;
       w.y = car.y + s*w.lx + c*w.ly + tune.suspL;
-      w.vx = 0; w.vy = 0; w.spin = 0; w.w = 0; w.slip = 0; w.grounded = false;
+      w.vx = 0; w.vy = 0; w.spin = 0; w.w = 0; w.slip = 0; w.grounded = false; w.trackX = 0;
     }
     camera.x = car.x + 90;
     camera.y = car.y - 10;
+    camera.look = 90;
+    camera.lookY = 0;
     ensureSpawns(!cp);
   }
 
@@ -1015,52 +1059,146 @@
   bindPedal($('brakeBtn'), () => { if (state==='play') setBrake(true); }, () => setBrake(false));
 
   /* ======================= звук ======================= */
-  const audio = { ctx:null, osc:null, osc2:null, gain:null, muted:false };
+  const audio = {
+    ctx:null, muted:false, master:null, engine:null, surface:null,
+    noiseBuffer:null, rpm:0, load:0, speed:0, skid:0, tire:0, lastAt:0
+  };
   try{ audio.muted = safeGet('hcr_muted') === '1'; }catch(_){}
+
+  function makeNoiseBuffer(ac){
+    const len = Math.floor(ac.sampleRate * 2);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const d = buf.getChannelData(0);
+    let lastN = 0;
+    for (let i=0;i<len;i++){
+      const white = Math.random()*2-1;
+      lastN = lastN*0.22 + white*0.78;   // чуть мягче белый шум
+      d[i] = lastN;
+    }
+    return buf;
+  }
+
+  /* мотор: основной тон, субгармоника и мягкий обертон через общий фильтр */
+  function engineAudio(ac, master){
+    const gain = ac.createGain(); gain.gain.value = 0;
+    const filter = ac.createBiquadFilter();
+    filter.type = 'lowpass'; filter.frequency.value = 420; filter.Q.value = 1.1;
+    const osc = ac.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 52;
+    const sub = ac.createOscillator(); sub.type = 'square'; sub.frequency.value = 26;
+    const subGain = ac.createGain(); subGain.gain.value = 0.24;
+    const harm = ac.createOscillator(); harm.type = 'triangle'; harm.frequency.value = 104;
+    const harmGain = ac.createGain(); harmGain.gain.value = 0.18;
+    osc.connect(filter);
+    sub.connect(subGain); subGain.connect(filter);
+    harm.connect(harmGain); harmGain.connect(filter);
+    filter.connect(gain); gain.connect(master);
+    osc.start(); sub.start(); harm.start();
+    return { gain, filter, osc, sub, harm };
+  }
+
+  /* шины и ветер: два независимых слоя шума, меняющих тембр от покрытия */
+  function surfaceAudio(ac, master){
+    const buf = makeNoiseBuffer(ac);
+    audio.noiseBuffer = buf;
+    const tireSrc = ac.createBufferSource(); tireSrc.buffer = buf; tireSrc.loop = true;
+    const tireFilter = ac.createBiquadFilter();
+    tireFilter.type = 'bandpass'; tireFilter.frequency.value = 620; tireFilter.Q.value = 0.65;
+    const tireGain = ac.createGain(); tireGain.gain.value = 0;
+    tireSrc.connect(tireFilter); tireFilter.connect(tireGain); tireGain.connect(master);
+
+    const windSrc = ac.createBufferSource(); windSrc.buffer = buf; windSrc.loop = true;
+    windSrc.playbackRate.value = 0.71;
+    const windFilter = ac.createBiquadFilter();
+    windFilter.type = 'highpass'; windFilter.frequency.value = 850;
+    const windGain = ac.createGain(); windGain.gain.value = 0;
+    windSrc.connect(windFilter); windFilter.connect(windGain); windGain.connect(master);
+
+    tireSrc.start(); windSrc.start();
+    return { tireGain, tireFilter, windGain, windFilter };
+  }
+
   function unlockAudio(){
-    if (audio.ctx || audio.muted) return;
+    if (audio.ctx){
+      if (audio.ctx.state === 'suspended'){ try{ audio.ctx.resume(); }catch(_){} }
+      return;
+    }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     try{
       const ac = new AC();
-      const osc = ac.createOscillator();  osc.type = 'sawtooth'; osc.frequency.value = 62;
-      const osc2 = ac.createOscillator(); osc2.type = 'square';  osc2.frequency.value = 31;
-      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;
-      const g = ac.createGain(); g.gain.value = 0;
-      osc.connect(lp); osc2.connect(lp); lp.connect(g); g.connect(ac.destination);
-      osc.start(); osc2.start();
-      audio.ctx = ac; audio.osc = osc; audio.osc2 = osc2; audio.gain = g;
+      const master = ac.createGain();
+      master.gain.value = audio.muted ? 0 : 0.85;
+      master.connect(ac.destination);
+      audio.ctx = ac; audio.master = master;
+      audio.engine = engineAudio(ac, master);
+      audio.surface = surfaceAudio(ac, master);
+      if (ac.state === 'suspended'){ try{ ac.resume(); }catch(_){} }
     }catch(_){}
   }
-  function beep(freq, dur, type, vol){
+
+  function beep(freq, dur, type, vol, delay){
     if (!audio.ctx || audio.muted) return;
     const ac = audio.ctx;
+    const t0 = ac.currentTime + (delay || 0);
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = type || 'sine';
-    o.frequency.setValueAtTime(freq, ac.currentTime);
-    o.frequency.exponentialRampToValueAtTime(Math.max(40,freq*1.9), ac.currentTime+dur);
-    g.gain.setValueAtTime(vol == null ? 0.12 : vol, ac.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime+dur);
-    o.connect(g); g.connect(ac.destination);
-    o.start(); o.stop(ac.currentTime+dur+0.02);
+    o.frequency.setValueAtTime(freq, t0);
+    o.frequency.exponentialRampToValueAtTime(Math.max(40,freq*1.55), t0+dur);
+    const peak = Math.max(0.0001, vol == null ? 0.12 : vol);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak, t0+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
+    o.connect(g); g.connect(audio.master || ac.destination);
+    o.start(t0); o.stop(t0+dur+0.03);
+  }
+
+  function noiseBurst(dur, vol, filterType, freq, delay){
+    if (!audio.ctx || audio.muted) return;
+    const ac = audio.ctx;
+    const buf = audio.noiseBuffer || makeNoiseBuffer(ac);
+    const t0 = ac.currentTime + (delay || 0);
+    const src = ac.createBufferSource(); src.buffer = buf;
+    const f = ac.createBiquadFilter(); f.type = filterType || 'lowpass'; f.frequency.value = freq || 900;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(Math.max(0.0001, vol || 0.2), t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
+    src.connect(f); f.connect(g); g.connect(audio.master || ac.destination);
+    src.start(t0, Math.random()*0.8, dur+0.02);
+  }
+
+  function coinSound(value){
+    const base = 690 + Math.min(520, Math.log10(Math.max(5, value))*130);
+    beep(base, 0.085, 'triangle', 0.07);
+    beep(base*1.5, 0.12, 'sine', 0.055, 0.055);
+  }
+  function fuelSound(){
+    beep(390, 0.16, 'sine', 0.09);
+    beep(585, 0.18, 'triangle', 0.075, 0.09);
+    beep(780, 0.2, 'sine', 0.055, 0.18);
+  }
+  function landingSound(impact, surf){
+    const now = time;
+    if (now - landingSfxAt < 0.11) return;
+    landingSfxAt = now;
+    const strength = clamp((impact-180)/900, 0, 1);
+    beep(92 - strength*22, 0.16 + strength*0.08, 'sine', 0.12 + strength*0.08);
+    noiseBurst(0.12 + strength*0.1, 0.08 + strength*0.12, 'lowpass',
+      surf === 'snow' ? 1500 : (surf === 'sand' ? 520 : 820));
   }
   function crashSound(){
     if (!audio.ctx || audio.muted) return;
-    const ac = audio.ctx;
-    const b = ac.createBuffer(1, ac.sampleRate*0.35, ac.sampleRate);
-    const d = b.getChannelData(0);
-    for (let i=0;i<d.length;i++) d[i] = (Math.random()*2-1) * Math.pow(1-i/d.length, 2.2);
-    const src = ac.createBufferSource(); src.buffer = b;
-    const g = ac.createGain(); g.gain.value = 0.32;
-    const lp = ac.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value = 1100;
-    src.connect(lp); lp.connect(g); g.connect(ac.destination);
-    src.start();
+    noiseBurst(0.42, 0.34, 'lowpass', 980);
+    beep(74, 0.34, 'sawtooth', 0.15);
+    noiseBurst(0.18, 0.16, 'bandpass', 1800, 0.07);
   }
   function toggleSound(){
     audio.muted = !audio.muted;
-    if (audio.gain) audio.gain.gain.value = 0;
+    if (audio.master && audio.ctx){
+      audio.master.gain.setTargetAtTime(audio.muted ? 0 : 0.85, audio.ctx.currentTime, 0.035);
+    }
     safeSet('hcr_muted', audio.muted ? '1' : '0');
     syncSoundBtn();
+    if (!audio.muted) unlockAudio();
   }
   function syncSoundBtn(){
     const b = $('soundBtn');
@@ -1073,6 +1211,10 @@
 
   /* ======================= физика ======================= */
   const FD = 1/480;
+
+  function surfaceAt(x){
+    return activeMap.surface || (activeMap.theme && activeMap.theme.surface) || 'grass';
+  }
 
   function getAirState(){
     const grounded = !!(wheels[0].grounded || wheels[1].grounded);
@@ -1115,12 +1257,12 @@
             w.w = clamp(w.w, -tune.engineOmega*1.4, tune.engineOmega*1.4);
           }
         }
-        car.av -= Tsum/CAR_INERTIA*dt*0.5;     // реактивный момент двигателя
+        car.av -= Tsum/CAR_INERTIA*dt*0.40;    // реактивный момент двигателя
       } else if (reversing){
         // задний ход: регулятор скорости, чтобы не разгоняться назад
         const T = clamp((-170 - car.vx)*70, -tune.engineTorque*0.7, tune.engineTorque*0.7);
         rear.w += T/W_INERTIA*dt;
-        car.av -= T/CAR_INERTIA*dt*0.5;
+        car.av -= T/CAR_INERTIA*dt*0.40;
       } else {
         // торможение двигателем при отпущенном газе
         const dw = tune.engineTorque*0.03/W_INERTIA*dt;
@@ -1151,8 +1293,10 @@
       const rx = cosA*w.lx - sinA*w.ly;
       const ry = sinA*w.lx + cosA*w.ly;
       const ax = car.x + rx, ay = car.y + ry;
-      const pvx = car.vx - car.av*ry;
-      const pvy = car.vy + car.av*rx;
+      // плечо относительно центра масс, опущенного на COM_Y
+      const armX = rx - dX*COM_Y, armY = ry - dY*COM_Y;
+      const pvx = car.vx - car.av*armY;
+      const pvy = car.vy + car.av*armX;
 
       const relx = w.x - ax, rely = w.y - ay;
       const along = relx*dX + rely*dY;
@@ -1178,10 +1322,10 @@
       const fx = -(dX*fA + flx), fy = -(dY*fA + fly);
       car.vx += fx*dt;
       car.vy += fy*dt;
-      car.av += (rx*fy - ry*fx)/CAR_INERTIA*dt;
+      car.av += (armX*fy - armY*fx)/CAR_INERTIA*dt;
     }
 
-    car.vx *= Math.exp(-0.42*dt);
+    car.vx *= Math.exp(-0.32*dt);
     car.vy *= Math.exp(-0.06*dt);
     car.av *= Math.exp(-0.7*dt);
 
@@ -1219,7 +1363,14 @@
         jn = -vn*W_MASS;
         w.vx += nx*jn/W_MASS;
         w.vy += ny*jn/W_MASS;
-        if (vn < -420 && shake < 1) shake = Math.min(1, -vn/1600);
+        if (vn < -250 && state === 'play'){
+          const impact = -vn;
+          if (impact > 340){
+            landingSound(impact, surfaceAt(w.x));
+            spawnLandingDust(w, impact);
+          }
+          if (impact > 560) shake = Math.max(shake, Math.min(1, impact/1700));
+        }
       }
       const N = Math.max(0, jn/dt);
 
@@ -1228,15 +1379,15 @@
       const slip = vt - w.w*WHEEL_R;
       const denom = 1/W_MASS + WHEEL_R*WHEEL_R/W_INERTIA;
       let jt = -slip/denom;
-      const maxJ = tune.mu*N*dt;
+      const maxJ = tune.mu*(activeMap.grip || 1)*N*dt;
       if (jt >  maxJ) jt =  maxJ;
       if (jt < -maxJ) jt = -maxJ;
       w.vx += tx*jt/W_MASS;
       w.vy += ty*jt/W_MASS;
       w.w -= WHEEL_R*jt/W_INERTIA;
 
-      // сопротивление качению: сила ~ 1.4 % нагрузки
-      const F_RR = 0.014*N;
+      // сопротивление качению зависит от покрытия
+      const F_RR = (activeMap.roll || 0.014)*N;
       const jrr = clamp(-vt*W_MASS, -F_RR*dt, F_RR*dt);
       w.vx += tx*jrr/W_MASS;
       w.vy += ty*jrr/W_MASS;
@@ -1408,15 +1559,22 @@
     return Math.max(0, (car.x - START_X)/PX_PER_M);
   }
   function updateCamera(dt){
-    const lookAhead = clamp(car.vx*0.22, -70, Math.min(190, vw*0.14));
-    const tx = car.x + lookAhead;
-    const ty = car.y - 16;
-    const kx = 1 - Math.exp(-5.2*dt);
-    const ky = 1 - Math.exp(-4.4*dt);
+    const speedNorm = clamp(Math.abs(car.vx)/1700, 0, 1);
+    const air = !wheels[0].grounded && !wheels[1].grounded;
+    const lookTarget = clamp(car.vx*0.25 + Math.sign(car.vx)*46*speedNorm,
+      -100, Math.min(220, vw*0.17));
+    camera.look = lerp(camera.look, lookTarget, 1 - Math.exp(-3.2*dt));
+    const tx = car.x + camera.look;
+    const leadY = clamp(car.vy*0.055, -38, 46) + (air ? clamp(-car.av*20, -24, 24) : 0);
+    camera.lookY = lerp(camera.lookY, clamp(leadY, -48, 48), 1 - Math.exp(-4*dt));
+    const ty = car.y - 18 + camera.lookY;
+    const kx = 1 - Math.exp(-6.2*dt);
+    const ky = 1 - Math.exp(-4.8*dt);
     camera.x = lerp(camera.x, tx, kx);
     camera.y = lerp(camera.y, ty, ky);
-    const targetZoom = clamp(Math.min(vw/980, vh/580), 0.72, 1.4);
-    camera.zoom = lerp(camera.zoom, targetZoom, 1 - Math.exp(-3*dt));
+    const fit = clamp(Math.min(vw/980, vh/580), 0.72, 1.4);
+    const targetZoom = fit * (1 - 0.07*speedNorm - (air ? 0.025 : 0));
+    camera.zoom = lerp(camera.zoom, targetZoom, 1 - Math.exp(-3.2*dt));
   }
 
   /* ======================= рисование: небо и горы ======================= */
@@ -1427,83 +1585,248 @@
     {x:0.88,y:0.26,s:0.85,a:0.38},
     {x:1.15,y:0.16,s:0.62,a:0.33}
   ];
-  function drawSky(){
-    const th = activeMap.theme;
-    if (!gfx.skyGrad){
-      const g = ctx.createLinearGradient(0,0,0,vh);
-      g.addColorStop(0,   th.sky[0]);
-      g.addColorStop(0.40,th.sky[1]);
-      g.addColorStop(0.66,th.sky[2]);
-      g.addColorStop(1,   th.sky[3]);
-      gfx.skyGrad = g;
-    }
-    ctx.fillStyle = gfx.skyGrad;
-    ctx.fillRect(0,0,vw,vh);
+  /* небо, светило и дымка рисуются один раз в закадровый холст: размер и карта меняются редко */
+  function buildSkyCanvas(th){
+    const sc = document.createElement('canvas');
+    sc.width = Math.max(1, Math.round(vw*dpr));
+    sc.height = Math.max(1, Math.round(vh*dpr));
+    const c = sc.getContext('2d');
+    if (!c) return null;
+    c.setTransform(dpr,0,0,dpr,0,0);
+    const g = c.createLinearGradient(0,0,0,vh);
+    g.addColorStop(0,   th.sky[0]);
+    g.addColorStop(0.40,th.sky[1]);
+    g.addColorStop(0.66,th.sky[2]);
+    g.addColorStop(1,   th.sky[3]);
+    c.fillStyle = g;
+    c.fillRect(0,0,vw,vh);
 
     const sx = vw*0.79, sy = vh*0.16;
-    if (!gfx.sunGrad){
-      const sg = ctx.createRadialGradient(sx,sy,6,sx,sy,Math.max(vw,vh)*0.42);
-      sg.addColorStop(0, th.sunGlow);
-      sg.addColorStop(0.14, th.sunGlowMid);
-      sg.addColorStop(1, th.sunGlowFade);
-      gfx.sunGrad = sg;
-    }
-    ctx.fillStyle = gfx.sunGrad;
-    ctx.fillRect(0,0,vw,vh);
-    ctx.beginPath(); ctx.arc(sx,sy,30,0,Math.PI*2);
-    ctx.fillStyle = th.sunCore; ctx.fill();
+    const sg = c.createRadialGradient(sx,sy,6,sx,sy,Math.max(vw,vh)*0.46);
+    sg.addColorStop(0, th.sunGlow);
+    sg.addColorStop(0.13, th.sunGlowMid);
+    sg.addColorStop(0.42, th.sunGlowFade);
+    sg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = sg;
+    c.fillRect(0,0,vw,vh);
+    c.save();
+    c.globalAlpha = 0.20;
+    c.beginPath(); c.arc(sx,sy,Math.min(vw,vh)*0.061,0,Math.PI*2);
+    c.fillStyle = th.sunCore; c.fill();
+    c.restore();
+    c.beginPath(); c.arc(sx,sy,Math.min(vw,vh)*0.039,0,Math.PI*2);
+    c.fillStyle = th.sunCore; c.fill();
+    return sc;
+  }
+
+  function drawSky(){
+    const th = activeMap.theme;
+    if (!gfx.skyCanvas) gfx.skyCanvas = buildSkyCanvas(th);
+    if (gfx.skyCanvas) ctx.drawImage(gfx.skyCanvas, 0, 0, vw, vh);
+    else { ctx.fillStyle = th.sky[1]; ctx.fillRect(0,0,vw,vh); }
 
     drawClouds();
-    if (!gfx.ridgeGrads){
+    if (!gfx.ridgeGrads || gfx.ridgeMap !== activeMap.id){
       gfx.ridgeGrads = th.ridges.map(r => {
         const base = vh*r.base, amp = vh*r.amp;
-        const grd = ctx.createLinearGradient(0, base-amp, 0, base+amp*0.7);
+        const grd = ctx.createLinearGradient(0, base-amp, 0, base+amp*0.72);
         grd.addColorStop(0, r.top);
         grd.addColorStop(1, r.bottom);
         return grd;
       });
+      gfx.ridgeMap = activeMap.id;
     }
     for (let i=0;i<th.ridges.length;i++){
       const r = th.ridges[i];
-      drawRidge(r.par, vh*r.base, vh*r.amp, gfx.ridgeGrads[i], r.phase, r.jag);
+      drawRidge(r.par, vh*r.base, vh*r.amp, gfx.ridgeGrads[i], r.phase, r.jag, !!th.snowCap);
     }
+
+    if (!gfx.hazeGrad){
+      const hg = ctx.createLinearGradient(0, vh*0.34, 0, vh*0.82);
+      hg.addColorStop(0, 'rgba(255,255,255,0)');
+      hg.addColorStop(1, th.haze || 'rgba(255,255,255,.12)');
+      gfx.hazeGrad = hg;
+    }
+    ctx.fillStyle = gfx.hazeGrad;
+    ctx.fillRect(0, vh*0.34, vw, vh*0.52);
+    drawBackdropForest();
+  }
+
+  function cloudSprite(){
+    if (gfx.cloudSprite !== undefined) return gfx.cloudSprite;
+    const sc = document.createElement('canvas');
+    const S = 2;
+    sc.width = 160*S; sc.height = 90*S;
+    const c = sc.getContext('2d');
+    if (!c){ gfx.cloudSprite = null; return null; }
+    c.scale(S,S);
+    c.translate(50, 36);
+    c.globalAlpha = 0.30;
+    c.fillStyle = '#31516d';
+    c.beginPath();
+    c.ellipse(5, 11, 45, 16, 0, 0, Math.PI*2);
+    c.ellipse(40, 13, 50, 15, 0, 0, Math.PI*2);
+    c.fill();
+    c.globalAlpha = 1;
+    c.fillStyle = '#ffffff';
+    c.beginPath();
+    c.ellipse(-9, 2, 29, 17, 0, 0, Math.PI*2);
+    c.ellipse(20, -10, 34, 23, 0, 0, Math.PI*2);
+    c.ellipse(50, -5, 31, 21, 0, 0, Math.PI*2);
+    c.ellipse(78, 4, 26, 15, 0, 0, Math.PI*2);
+    c.ellipse(34, 9, 44, 14, 0, 0, Math.PI*2);
+    c.fill();
+    c.globalAlpha = 0.45;
+    c.fillStyle = '#eaf6ff';
+    c.beginPath();
+    c.ellipse(17, -17, 21, 11, -0.12, 0, Math.PI*2);
+    c.ellipse(49, -13, 18, 9, 0.05, 0, Math.PI*2);
+    c.fill();
+    gfx.cloudSprite = sc;
+    return sc;
   }
 
   function drawClouds(){
-    const t = time*0.012;
-    const scaleBase = Math.min(vw,vh)/760;
-    const wrapW = vw*1.3;
+    const t = time*0.8;
+    const scaleBase = Math.max(0.6, Math.min(vw,vh)/760);
+    const wrapW = vw*1.35;
+    const spr = cloudSprite();
     for (const c of CLOUD_LIST){
-      let x = ((c.x*vw - camera.x*0.06 + t*c.s) % wrapW);
-      if (x < -vw*0.2) x += wrapW;
+      let x = ((c.x*vw - camera.x*0.055 - t*c.s*7) % wrapW + wrapW) % wrapW - vw*0.12;
       const y = c.y*vh;
       const s = c.s * scaleBase;
+      if (spr){
+        ctx.globalAlpha = c.a;
+        ctx.drawImage(spr, x - 50*s, y - 36*s, 160*s, 90*s);
+        continue;
+      }
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(s, s);
+      ctx.globalAlpha = c.a * 0.30;
+      ctx.fillStyle = '#31516d';
+      ctx.beginPath();
+      ctx.ellipse(5, 11, 45, 16, 0, 0, Math.PI*2);
+      ctx.ellipse(40, 13, 50, 15, 0, 0, Math.PI*2);
+      ctx.fill();
       ctx.globalAlpha = c.a;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(x, y, 30*s, 0, Math.PI*2);
-      ctx.arc(x+34*s, y-12*s, 36*s, 0, Math.PI*2);
-      ctx.arc(x+76*s, y+2*s, 26*s, 0, Math.PI*2);
-      ctx.arc(x+40*s, y+12*s, 30*s, 0, Math.PI*2);
+      ctx.ellipse(-9, 2, 29, 17, 0, 0, Math.PI*2);
+      ctx.ellipse(20, -10, 34, 23, 0, 0, Math.PI*2);
+      ctx.ellipse(50, -5, 31, 21, 0, 0, Math.PI*2);
+      ctx.ellipse(78, 4, 26, 15, 0, 0, Math.PI*2);
+      ctx.ellipse(34, 9, 44, 14, 0, 0, Math.PI*2);
       ctx.fill();
+      ctx.globalAlpha = c.a * 0.45;
+      ctx.fillStyle = '#eaf6ff';
+      ctx.beginPath();
+      ctx.ellipse(17, -17, 21, 11, -0.12, 0, Math.PI*2);
+      ctx.ellipse(49, -13, 18, 9, 0.05, 0, Math.PI*2);
+      ctx.fill();
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   }
 
-  function drawRidge(par, base, amp, grad, phase, jag){
+  function drawRidge(par, base, amp, grad, phase, jag, snowCap){
     const off = camera.x*par;
-    ctx.beginPath();
-    ctx.moveTo(-40, vh*0.95);
-    for (let sx=-40; sx<=vw+40; sx+=9){
+    const ridgeY = sx => {
       const t = (sx + off)*0.0085;
       let n = Math.sin(t*1.6+phase)*0.55 + Math.sin(t*0.74+phase*1.7)*0.30 + Math.sin(t*3.1+phase*0.6)*0.15;
       n = Math.pow(clamp((n+1)/2,0,1), jag);
-      ctx.lineTo(sx, base - n*amp);
-    }
+      return base - n*amp;
+    };
+    ctx.beginPath();
+    ctx.moveTo(-40, vh*0.95);
+    for (let sx=-40; sx<=vw+40; sx+=9) ctx.lineTo(sx, ridgeY(sx));
     ctx.lineTo(vw+40, vh*0.95);
     ctx.closePath();
     ctx.fillStyle = grad;
     ctx.fill();
+    if (snowCap){
+      ctx.save();
+      ctx.clip();
+      const snowLine = base - amp*0.36;
+      ctx.beginPath();
+      ctx.moveTo(-40, snowLine - 4);
+      for (let sx=-40; sx<=vw+40; sx+=9){
+        const y = ridgeY(sx);
+        const cap = clamp((snowLine - y)/(amp*0.5), 0, 1);
+        ctx.lineTo(sx, y + cap*amp*0.34 + Math.sin((sx+off)*0.047)*3);
+      }
+      ctx.lineTo(vw+40, vh*0.95);
+      ctx.lineTo(-40, vh*0.95);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(248,252,255,.58)';
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /* дальняя лесополоса на среднем плане: тайл-спрайт рисуется один раз на карту */
+  function backdropForestTile(spacing){
+    if (gfx.forestTile) return gfx.forestTile;
+    const th = activeMap.theme;
+    const cols = 10;
+    const tileW = spacing*cols;
+    const tileH = 90;
+    const S = 2;
+    const sc = document.createElement('canvas');
+    sc.width = Math.max(1, Math.round(tileW*S));
+    sc.height = Math.round(tileH*S);
+    const c = sc.getContext('2d');
+    if (!c){ gfx.forestTile = null; return null; }
+    c.scale(S,S);
+    const silhouette = activeMap.id === 'dunes' ? 'rgba(96,78,48,.34)'
+      : (activeMap.id === 'alps' ? 'rgba(54,88,98,.36)' : 'rgba(44,88,78,.35)');
+    c.fillStyle = silhouette;
+    c.strokeStyle = silhouette;
+    c.lineCap = 'round';
+    const base = 72;
+    for (let i=0;i<cols;i++){
+      const x = (i + 0.2 + hash(i*1.73+11)*0.6)*spacing;
+      const scale = 0.62 + hash(i*0.91+7)*0.62;
+      const y = base + (hash(i*2.41+3)-0.5)*7;
+      if (hash(i*3.17+5) < 0.18) continue;
+      if (th.tree === 'cactus'){
+        c.lineWidth = 4.2*scale;
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x, y-30*scale); c.stroke();
+        c.lineWidth = 2.8*scale;
+        c.beginPath(); c.moveTo(x, y-14*scale); c.lineTo(x-9*scale, y-18*scale); c.lineTo(x-9*scale, y-26*scale); c.stroke();
+        c.beginPath(); c.moveTo(x, y-20*scale); c.lineTo(x+8*scale, y-24*scale); c.lineTo(x+8*scale, y-31*scale); c.stroke();
+      } else {
+        const tiers = th.tree === 'snow' ? 4 : 3;
+        const h = (th.tree === 'snow' ? 30 : 34) * scale;
+        for (let k=0;k<tiers;k++){
+          const yy = y - k*h*0.28;
+          const half = (12 - k*2.1)*scale;
+          c.beginPath();
+          c.moveTo(x-half, yy);
+          c.lineTo(x+half, yy);
+          c.lineTo(x, yy-h*0.6);
+          c.closePath();
+          c.fill();
+        }
+        c.fillRect(x-1.6*scale, y-3*scale, 3.2*scale, 6*scale);
+      }
+    }
+    gfx.forestTile = { canvas: sc, w: tileW, h: tileH, baseY: base };
+    return gfx.forestTile;
+  }
+
+  function drawBackdropForest(){
+    const off = camera.x*0.34;
+    const spacing = Math.max(42, Math.min(64, vw/17));
+    const base = vh*(vw > vh ? 0.685 : 0.575);
+    const tile = backdropForestTile(spacing);
+    if (!tile) return;
+    let startX = -(off % tile.w);
+    if (startX > 0) startX -= tile.w;
+    const y = base - tile.baseY;
+    for (let x = startX; x < vw; x += tile.w){
+      ctx.drawImage(tile.canvas, x, y, tile.w, tile.h);
+    }
   }
 
   /* ======================= рисование: мир ======================= */
@@ -1514,99 +1837,156 @@
     const kind = activeMap.theme.tree;
 
     if (kind === 'cactus'){
-      // кактус
-      ctx.fillStyle = '#4f8a4a';
-      ctx.strokeStyle = '#356337';
+      const hh = 36 + h*22;
+      ctx.fillStyle = '#4f8f58';
+      ctx.strokeStyle = '#2d5f39';
       ctx.lineWidth = 2;
-      const hh = 34 + h*20;
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(-5, -hh, 10, hh+4, 5);
-      else ctx.rect(-5, -hh, 10, hh+4);
-      ctx.fill(); ctx.stroke();
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(-19, -hh*0.62, 8, hh*0.34, 4);
-      else ctx.rect(-19, -hh*0.62, 8, hh*0.34);
-      ctx.fill(); ctx.stroke();
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(11, -hh*0.48, 8, hh*0.28, 4);
-      else ctx.rect(11, -hh*0.48, 8, hh*0.28);
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,.18)';
-      ctx.fillRect(-2, -hh+4, 2.5, hh-6);
-      ctx.strokeStyle = 'rgba(235,245,210,.6)';
+      const rounded = (rx,ry,rw,rh,r) => {
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(rx,ry,rw,rh,r);
+        else ctx.rect(rx,ry,rw,rh);
+        ctx.fill(); ctx.stroke();
+      };
+      rounded(-5.5, -hh, 11, hh+5, 5.5);
+      rounded(-20, -hh*0.64, 9, hh*0.34, 4.5);
+      rounded(11, -hh*0.50, 9, hh*0.28, 4.5);
+      ctx.strokeStyle = 'rgba(235,245,210,.55)';
       ctx.lineWidth = 1;
-      for (let i=0;i<4;i++){
-        ctx.beginPath(); ctx.moveTo(-5, -hh + 7 + i*8); ctx.lineTo(-9, -hh + 5 + i*8); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(5, -hh + 10 + i*8); ctx.lineTo(9, -hh + 8 + i*8); ctx.stroke();
+      for (let i=0;i<5;i++){
+        ctx.beginPath(); ctx.moveTo(-6, -hh + 8 + i*8); ctx.lineTo(-10, -hh + 6 + i*8); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(6, -hh + 11 + i*8); ctx.lineTo(10, -hh + 9 + i*8); ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,.20)';
+      ctx.fillRect(-2.4, -hh+5, 2.4, hh-8);
+      if (h > 0.66){
+        ctx.fillStyle = '#ff9a7d';
+        ctx.beginPath(); ctx.arc(0, -hh-2, 4, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#ffe6a0';
+        ctx.beginPath(); ctx.arc(0, -hh-2, 1.7, 0, Math.PI*2); ctx.fill();
       }
     } else if (kind === 'snow'){
-      // заснеженная ель
-      ctx.fillStyle = '#4a3729';
-      ctx.fillRect(-4,-28,8,32);
-      for (let i=0;i<3;i++){
-        const yy = -26 - i*20;
-        const wdt = 30 - i*6;
-        ctx.fillStyle = '#2b5c45';
+      ctx.fillStyle = '#5a4030';
+      ctx.fillRect(-4.5, -30, 9, 34);
+      ctx.fillStyle = 'rgba(255,255,255,.20)';
+      ctx.fillRect(-4.5, -30, 2.2, 32);
+      for (let i=0;i<4;i++){
+        const yy = -28 - i*17;
+        const wdt = 31 - i*6.2;
+        ctx.fillStyle = i % 2 ? '#285844' : '#2d634b';
         ctx.beginPath();
         ctx.moveTo(-wdt, yy);
         ctx.lineTo(wdt, yy);
-        ctx.lineTo(0, yy-30);
+        ctx.lineTo(0, yy-29);
         ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = 'rgba(245,252,255,.9)';
+        ctx.fillStyle = 'rgba(246,252,255,.92)';
         ctx.beginPath();
-        ctx.moveTo(-wdt*0.72, yy-2);
-        ctx.lineTo(wdt*0.72, yy-2);
-        ctx.lineTo(0, yy-19);
+        ctx.moveTo(-wdt*0.74, yy-2.5);
+        ctx.lineTo(wdt*0.74, yy-2.5);
+        ctx.lineTo(wdt*0.28, yy-12);
+        ctx.lineTo(0, yy-22);
+        ctx.lineTo(-wdt*0.28, yy-12);
         ctx.closePath();
         ctx.fill();
       }
       ctx.fillStyle = '#fff';
-      ctx.beginPath(); ctx.moveTo(-6,-78); ctx.lineTo(6,-78); ctx.lineTo(0,-86); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-5,-86); ctx.lineTo(5,-86); ctx.lineTo(0,-93); ctx.closePath(); ctx.fill();
     } else if (h > 0.72){
-      // абрикосовое деревце
-      ctx.fillStyle = '#6b4a2b';
-      ctx.fillRect(-4,-34,8,36);
-      ctx.fillStyle = '#e88a7c';
-      ctx.beginPath(); ctx.arc(0,-44,22,0,Math.PI*2); ctx.fill();
-      ctx.fillStyle = '#f2a191';
-      ctx.beginPath(); ctx.arc(-12,-52,14,0,Math.PI*2); ctx.fill();
-      ctx.beginPath(); ctx.arc(13,-50,13,0,Math.PI*2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.22)';
-      ctx.beginPath(); ctx.arc(-4,-58,8,0,Math.PI*2); ctx.fill();
-    } else {
-      // сосна
-      ctx.fillStyle = '#5a3d24';
-      ctx.fillRect(-4,-26,8,30);
-      ctx.fillStyle = '#2f6b3c';
-      for (let i=0;i<3;i++){
-        const yy = -24 - i*20;
-        const wdt = 30 - i*6;
-        ctx.beginPath();
-        ctx.moveTo(-wdt, yy);
-        ctx.lineTo(wdt, yy);
-        ctx.lineTo(0, yy-30);
-        ctx.closePath();
-        ctx.fill();
+      // цветущее абрикосовое деревце
+      ctx.strokeStyle = '#694629';
+      ctx.lineWidth = 8; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(-1, -32); ctx.stroke();
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(-1, -24); ctx.lineTo(-15, -40); ctx.moveTo(-1, -28); ctx.lineTo(14, -42); ctx.stroke();
+      ctx.fillStyle = '#c96f68';
+      for (const [cx,cy,cr] of [[0,-46,22],[-18,-42,15],[17,-48,16],[-7,-61,14],[11,-62,12]]){
+        ctx.beginPath(); ctx.arc(cx,cy,cr,0,Math.PI*2); ctx.fill();
       }
-      ctx.fillStyle = 'rgba(255,255,255,.10)';
-      ctx.beginPath(); ctx.moveTo(-10,-62); ctx.lineTo(10,-62); ctx.lineTo(0,-80); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#f3a99b';
+      for (const [cx,cy,cr] of [[-6,-54,14],[-20,-48,10],[10,-56,11]]){
+        ctx.beginPath(); ctx.arc(cx,cy,cr,0,Math.PI*2); ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,.28)';
+      ctx.beginPath(); ctx.arc(-10,-62,7,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,232,220,.6)';
+      for (let i=0;i<7;i++){
+        const a = i*1.7 + h*4;
+        ctx.beginPath(); ctx.arc(Math.cos(a)*17-3, -49+Math.sin(a)*11, 1.5, 0, Math.PI*2); ctx.fill();
+      }
+    } else {
+      // сосна с двумя тонами хвои
+      ctx.fillStyle = '#5a3d24';
+      ctx.fillRect(-4.2, -28, 8.4, 32);
+      ctx.fillStyle = 'rgba(255,221,170,.18)';
+      ctx.fillRect(-4.2, -28, 2.2, 30);
+      for (let i=0;i<4;i++){
+        const yy = -23 - i*16;
+        const wdt = 30 - i*5.8;
+        ctx.fillStyle = '#2f6b3c';
+        ctx.beginPath();
+        ctx.moveTo(-wdt, yy); ctx.lineTo(wdt, yy); ctx.lineTo(0, yy-28);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(150,210,122,.24)';
+        ctx.beginPath();
+        ctx.moveTo(-wdt*0.82, yy-2); ctx.lineTo(0, yy-2); ctx.lineTo(0, yy-24);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(10,40,24,.16)';
+        ctx.beginPath();
+        ctx.moveTo(wdt*0.55, yy-2); ctx.lineTo(wdt, yy-2); ctx.lineTo(0, yy-28);
+        ctx.closePath(); ctx.fill();
+      }
     }
     ctx.restore();
   }
 
+  function soilPattern(th){
+    const key = th.surface || activeMap.surface || 'grass';
+    if (!gfx.patterns) gfx.patterns = {};
+    if (gfx.patterns[key]) return gfx.patterns[key];
+    const pc = document.createElement('canvas');
+    pc.width = 96; pc.height = 96;
+    const p = pc.getContext('2d');
+    if (!p) return null;
+    let seed = key === 'sand' ? 11 : (key === 'snow' ? 23 : 37);
+    const rnd = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i=0;i<96;i++){
+      const x = rnd()*96, y = rnd()*96, r = 0.6 + rnd()*2.1;
+      p.fillStyle = i % 3 ? th.soilFleck : th.soilLine;
+      p.beginPath();
+      p.ellipse(x, y, r, r*(0.45 + rnd()*0.5), rnd()*3, 0, Math.PI*2);
+      p.fill();
+    }
+    for (let i=0;i<10;i++){
+      p.strokeStyle = th.soilLine;
+      p.lineWidth = 0.8 + rnd()*1.3;
+      const x = rnd()*96, y = rnd()*96, len = 7 + rnd()*15;
+      p.beginPath();
+      p.moveTo(x, y);
+      p.quadraticCurveTo(x+len*0.5, y+(rnd()-0.5)*5, x+len, y+(rnd()-0.5)*3);
+      p.stroke();
+    }
+    const pat = ctx.createPattern(pc, 'repeat');
+    gfx.patterns[key] = pat;
+    return pat;
+  }
+
   function drawTerrain(left, right){
-    // деревья за землёй
-    const step = 150;
+    // деревья за кромкой земли
+    const step = 118;
     for (let x = Math.floor(left/step)*step; x < right; x += step){
       const h = hash(Math.floor(x/step)*1.37);
-      if (h < 0.5) continue;
-      const jitter = (hash(x*0.031)-0.5)*70;
-      const s = 0.65 + hash(x*0.017)*0.55;
+      if (h < 0.42) continue;
+      const jitter = (hash(x*0.031)-0.5)*74;
+      const s = 0.62 + hash(x*0.017)*0.62;
       drawTree(x + jitter, terrainY(x+jitter) + 6, s, hash(x*0.07));
     }
 
-    const bottom = camera.y + (vh*0.75)/camera.zoom + 400;
+    const th = activeMap.theme;
+    const hyNow = vw > vh ? 0.64 : 0.60;
+    const bottom = camera.y + (vh*(1 - hyNow) + 72)/camera.zoom;
 
     // тело земли
     ctx.beginPath();
@@ -1616,51 +1996,131 @@
     ctx.lineTo(left, bottom);
     ctx.closePath();
 
-    const th = activeMap.theme;
-    const g = ctx.createLinearGradient(0, camera.y - 260, 0, camera.y + 420);
-    g.addColorStop(0,   th.ground[0]);
-    g.addColorStop(0.05,th.ground[1]);
-    g.addColorStop(0.13,th.ground[2]);
-    g.addColorStop(0.5, th.ground[3]);
-    g.addColorStop(1,   th.ground[4]);
+    const g = ctx.createLinearGradient(0, camera.y - 280, 0, camera.y + 460);
+    g.addColorStop(0,    th.ground[0]);
+    g.addColorStop(0.045,th.ground[1]);
+    g.addColorStop(0.12, th.ground[2]);
+    g.addColorStop(0.48, th.ground[3]);
+    g.addColorStop(1,    th.ground[4]);
     ctx.fillStyle = g;
     ctx.fill();
 
-    // линия травы: тёмная подложка, затем светлая кромка
+    // фактура грунта: процедурный паттерн, слои и камешки внутри контура
+    ctx.save();
+    ctx.clip();
+    const top = camera.y - vh;
+    const pat = soilPattern(th);
+    if (pat){
+      ctx.fillStyle = pat;
+      ctx.fillRect(left, top, right-left, bottom-top);
+    }
+    ctx.lineCap = 'round';
+    for (let k=1;k<=4;k++){
+      ctx.beginPath();
+      for (let x=left; x<=right; x+=15){
+        const yy = terrainY(x) + k*27 + Math.sin(x*0.026 + k*1.7)*6 + Math.sin(x*0.007+k)*11;
+        if (x === left) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.strokeStyle = th.soilLine;
+      ctx.globalAlpha = 0.62 - k*0.09;
+      ctx.lineWidth = k === 1 ? 3.2 : 2;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = th.rock;
+    const pstep = 62;
+    for (let bx = Math.floor(left/pstep)*pstep; bx < right; bx += pstep){
+      const px = bx + (hash(bx*0.013)-0.5)*38;
+      const depth = 30 + hash(bx*0.027)*170;
+      const py = terrainY(px) + depth;
+      if (py > bottom-12) continue;
+      const rx = 2.2 + hash(bx*0.041)*5.2;
+      ctx.globalAlpha = 0.32 + hash(bx*0.059)*0.28;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, rx*(0.45 + hash(bx*0.083)*0.3), hash(bx*0.097)*3, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // кромка: тёмная подложка, светлая поверхность и тонкий блик
     ctx.beginPath();
     ctx.moveTo(left, terrainY(left));
     for (let x = left; x <= right; x += 7) ctx.lineTo(x, terrainY(x));
-    ctx.strokeStyle = th.edgeDark;
-    ctx.lineWidth = 12;
     ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = th.edgeDark;
+    ctx.lineWidth = 13;
     ctx.stroke();
     ctx.strokeStyle = th.edgeLight;
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = 5.2;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.22)';
+    ctx.lineWidth = 1.5;
     ctx.stroke();
   }
 
   function drawGrassAndRocks(left, right){
-    const step = 46;
+    const step = 38;
     const th = activeMap.theme;
+    const surface = th.surface || activeMap.surface || 'grass';
+    const sway = Math.sin(time*1.8)*1.4;
     for (let x = Math.floor(left/step)*step; x < right; x += step){
       const h = hash(x*0.0193);
+      const h2 = hash(x*0.071);
       const y = terrainY(x);
-      if (h < 0.35){
-        // камушек
-        ctx.fillStyle = th.rock;
-        ctx.beginPath();
-        ctx.ellipse(x, y+4, 5+h*6, 3+h*3, 0, 0, Math.PI*2);
-        ctx.fill();
-      } else {
-        // трава
-        ctx.strokeStyle = th.grass;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        for (let i=-1;i<=1;i++){
-          ctx.moveTo(x+i*4, y+2);
-          ctx.lineTo(x+i*4 + i*3, y-6-hash(x+i)*7);
+      if (surface === 'sand'){
+        if (h < 0.17){
+          ctx.fillStyle = th.rock;
+          ctx.beginPath(); ctx.ellipse(x, y+3, 3+h*5, 2+h*2.4, 0, 0, Math.PI*2); ctx.fill();
+        } else if (h > 0.42){
+          ctx.strokeStyle = th.grass; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let i=-1;i<=1;i++){
+            ctx.moveTo(x+i*3.5, y+2);
+            ctx.quadraticCurveTo(x+i*4.5+sway*0.4, y-4, x+i*7+(h2-0.5)*4, y-8-h*7);
+          }
+          ctx.stroke();
         }
-        ctx.stroke();
+      } else if (surface === 'snow'){
+        if (h < 0.24){
+          ctx.fillStyle = 'rgba(66,88,106,.62)';
+          ctx.beginPath(); ctx.ellipse(x, y+2, 5+h*7, 3+h*4, 0, 0, Math.PI*2); ctx.fill();
+          ctx.fillStyle = 'rgba(250,253,255,.88)';
+          ctx.beginPath(); ctx.ellipse(x-1, y-1, 4+h*5, 2+h*2.4, 0, Math.PI, Math.PI*2); ctx.fill();
+        } else if (h > 0.48){
+          ctx.strokeStyle = 'rgba(248,253,255,.88)'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x-5, y+2); ctx.quadraticCurveTo(x-3, y-5, x-7, y-9);
+          ctx.moveTo(x, y+2); ctx.quadraticCurveTo(x+1, y-5, x+sway*0.5, y-11);
+          ctx.moveTo(x+5, y+2); ctx.quadraticCurveTo(x+4, y-4, x+8, y-7);
+          ctx.stroke();
+        }
+      } else {
+        if (h < 0.22){
+          ctx.fillStyle = th.rock;
+          ctx.beginPath(); ctx.ellipse(x, y+3.5, 4.5+h*6.5, 2.8+h*3.2, 0, 0, Math.PI*2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,.12)';
+          ctx.beginPath(); ctx.ellipse(x-1.5, y+1.8, 2.6+h*2.4, 1.2+h, 0, 0, Math.PI*2); ctx.fill();
+        } else if (h > 0.86){
+          ctx.strokeStyle = '#4f8d3e'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(x, y+2); ctx.quadraticCurveTo(x+sway*0.5, y-6, x+sway, y-13); ctx.stroke();
+          ctx.fillStyle = h2 > 0.5 ? '#ffe58a' : '#f7b4c8';
+          for (let k=0;k<5;k++){
+            const a = k*Math.PI*2/5;
+            ctx.beginPath(); ctx.arc(x+sway+Math.cos(a)*3.2, y-14+Math.sin(a)*3.2, 2.1, 0, Math.PI*2); ctx.fill();
+          }
+          ctx.fillStyle = '#fff3b8'; ctx.beginPath(); ctx.arc(x+sway, y-14, 1.7, 0, Math.PI*2); ctx.fill();
+        } else if (h > 0.34){
+          ctx.strokeStyle = th.grass; ctx.lineWidth = 1.9; ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let i=-1;i<=1;i++){
+            const tipX = x + i*4.5 + sway*(0.4 + h2*0.5);
+            const tipY = y - 7 - hash(x + i*3.1)*7;
+            ctx.moveTo(x + i*3.2, y+2);
+            ctx.quadraticCurveTo(x + i*4.2, y-2, tipX, tipY);
+          }
+          ctx.stroke();
+        }
       }
     }
   }
@@ -1668,40 +2128,65 @@
   function drawWheel(w){
     ctx.save();
     ctx.translate(w.x, w.y);
-    ctx.beginPath(); ctx.arc(0,0,WHEEL_R+1,0,Math.PI*2);
-    ctx.fillStyle = '#15161a'; ctx.fill();
+    // шина: тёмный профиль, боковина и грунтовая насечка
+    ctx.beginPath(); ctx.arc(0,0,WHEEL_R+1.8,0,Math.PI*2);
+    ctx.fillStyle = '#13151a'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = '#080a0d'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,0,WHEEL_R*0.80,0,Math.PI*2);
+    ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 1.6; ctx.stroke();
 
     ctx.save();
     ctx.rotate(w.spin);
-    ctx.strokeStyle = '#33353c';
-    ctx.lineWidth = 5;
-    for (let i=0;i<8;i++){
-      ctx.rotate(Math.PI/4);
+    ctx.strokeStyle = '#434753';
+    ctx.lineWidth = 3.4; ctx.lineCap = 'butt';
+    for (let i=0;i<12;i++){
+      const a = i*Math.PI/6;
       ctx.beginPath();
-      ctx.moveTo(WHEEL_R-3, 0);
-      ctx.lineTo(WHEEL_R-8, 0);
+      ctx.moveTo(Math.cos(a)*(WHEEL_R-1.5), Math.sin(a)*(WHEEL_R-1.5));
+      ctx.lineTo(Math.cos(a)*(WHEEL_R-5.2), Math.sin(a)*(WHEEL_R-5.2));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(4,6,10,.55)';
+    ctx.lineWidth = 2.4;
+    for (let i=0;i<12;i++){
+      const a = (i+0.5)*Math.PI/6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a)*(WHEEL_R-1.2), Math.sin(a)*(WHEEL_R-1.2));
+      ctx.lineTo(Math.cos(a)*(WHEEL_R-4.6), Math.sin(a)*(WHEEL_R-4.6));
       ctx.stroke();
     }
     ctx.restore();
 
-    ctx.beginPath(); ctx.arc(0,0,WHEEL_R*0.56,0,Math.PI*2);
+    ctx.beginPath(); ctx.arc(0,0,WHEEL_R*0.58,0,Math.PI*2);
     ctx.fillStyle = cachedGrad('wheelRim', () => {
-      const rg = ctx.createRadialGradient(-3,-4,1,0,0,WHEEL_R*0.6);
-      rg.addColorStop(0,'#e6e8ef'); rg.addColorStop(1,'#9aa0ae');
+      const rg = ctx.createRadialGradient(-4,-5,1,0,0,WHEEL_R*0.64);
+      rg.addColorStop(0,'#f0f2f7'); rg.addColorStop(0.55,'#b8bfcc'); rg.addColorStop(1,'#7e8797');
       return rg;
     });
     ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = '#6c7280'; ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = '#5f6775'; ctx.stroke();
 
     ctx.save();
-    ctx.rotate(w.spin*0.9);
-    ctx.fillStyle = '#7d8492';
+    ctx.rotate(w.spin);
     for (let i=0;i<5;i++){
-      ctx.rotate(Math.PI*2/5);
-      ctx.fillRect(-2.2, -WHEEL_R*0.5, 4.4, WHEEL_R*0.5);
+      const a = i*Math.PI*2/5;
+      ctx.save(); ctx.rotate(a);
+      ctx.fillStyle = '#6c7482';
+      ctx.beginPath();
+      ctx.moveTo(-2.6, -WHEEL_R*0.10);
+      ctx.lineTo(-1.8, -WHEEL_R*0.52);
+      ctx.lineTo(1.8, -WHEEL_R*0.52);
+      ctx.lineTo(2.6, -WHEEL_R*0.10);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.36)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(-0.9, -WHEEL_R*0.16); ctx.lineTo(-0.7, -WHEEL_R*0.48);
+      ctx.lineTo(0.5, -WHEEL_R*0.48); ctx.stroke();
+      ctx.restore();
     }
-    ctx.beginPath(); ctx.arc(0,0,WHEEL_R*0.19,0,Math.PI*2);
-    ctx.fillStyle = '#4c515c'; ctx.fill();
+    ctx.beginPath(); ctx.arc(0,0,WHEEL_R*0.20,0,Math.PI*2);
+    ctx.fillStyle = '#3e4551'; ctx.fill();
+    ctx.beginPath(); ctx.arc(-1.2,-1.2,WHEEL_R*0.07,0,Math.PI*2);
+    ctx.fillStyle = '#aab2c0'; ctx.fill();
     ctx.restore();
 
     ctx.restore();
@@ -1964,6 +2449,20 @@
     ctx.save();
     ctx.translate(sx, sy + b.bob*13);
     ctx.rotate(b.lean);
+    const speedK = clamp(Math.abs(car.vx)/1350, 0, 1);
+    ctx.strokeStyle = '#e8623b';
+    ctx.lineWidth = 4.2; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-5, -1);
+    ctx.quadraticCurveTo(-15 - speedK*7, -6 + Math.sin(time*10.5)*2.6,
+      -25 - speedK*17, 0 + Math.sin(time*8.8+0.7)*4.5);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,214,150,.55)'; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-7, -2.4);
+    ctx.quadraticCurveTo(-16 - speedK*7, -7 + Math.sin(time*10.5)*2.6,
+      -24 - speedK*15, -1.4 + Math.sin(time*8.8+0.7)*4.5);
+    ctx.stroke();
     ctx.fillStyle = '#2f4c66';
     ctx.beginPath(); ctx.ellipse(0, 1, 12, 9, 0, 0, Math.PI*2); ctx.fill();
     ctx.fillStyle = '#3b5f80';
@@ -1990,14 +2489,18 @@
 
   function drawCar(){
     const gy = terrainY(car.x);
-    const gap = gy - (car.y + 34);
-    if (gap > -20){
+    const clearance = clamp(gy - (car.y + 30), 0, 380);
+    if (gy > car.y - 70){
+      const slopeA = Math.atan(terrainSlope(car.x));
+      const sw = clamp(72 - clearance*0.085, 34, 72);
       ctx.save();
-      ctx.globalAlpha = 0.22 * clamp(1 - gap/160, 0.15, 1);
-      ctx.fillStyle = '#000';
-      ctx.beginPath();
-      ctx.ellipse(car.x, gy+3, clamp(64 - gap*0.12, 26, 64), 9, 0, 0, Math.PI*2);
-      ctx.fill();
+      ctx.translate(car.x, gy + 4);
+      ctx.rotate(slopeA);
+      ctx.fillStyle = '#07101a';
+      ctx.globalAlpha = 0.24 * clamp(1 - clearance/300, 0.10, 1);
+      ctx.beginPath(); ctx.ellipse(0, 0, sw + 7, 10.5, 0, 0, Math.PI*2); ctx.fill();
+      ctx.globalAlpha = 0.20 * clamp(1 - clearance/230, 0.08, 1);
+      ctx.beginPath(); ctx.ellipse(0, 0, sw*0.72, 5.6, 0, 0, Math.PI*2); ctx.fill();
       ctx.restore();
     }
 
@@ -2054,20 +2557,22 @@
     for (const w of wheels) drawWheel(w);
 
     // выхлоп
-    if (state === 'play' && input.gas && fuel > 0 && Math.random() < 0.5){
+    if (state === 'play' && input.gas && fuel > 0 && Math.random() < 0.26){
       const ex = car.x + cosA*(-74) - sinA*(-3);
       const ey = car.y + sinA*(-74) + cosA*(-3);
-      particles.push({ x:ex, y:ey, vx:rand(-40,-10)+car.vx*0.4, vy:rand(-30,10),
-        life:0.7, max:0.7, r:rand(3,7), color:'220,220,220', g:-10, kind:'smoke' });
+      pushParticle({ x:ex, y:ey, vx:rand(-46,-12)+car.vx*0.35, vy:rand(-34,6),
+        life:0.72, max:0.72, r:rand(3,7.5), color:'226,230,235', g:-14, kind:'smoke' });
     }
 
     if (state === 'play'){
+      const surface = surfaceAt(car.x);
       for (const w of wheels){
         if (!w.grounded) continue;
-        if (Math.abs(w.slip) > 55 && Math.random() < 0.55){
-          particles.push({ x:w.contactX, y:w.contactY,
-            vx:-w.vx*0.22+rand(-50,50), vy:rand(-110,-25),
-            life:0.6, max:0.6, r:rand(2.5,7), color:'185,155,115', g:230, kind:'dust' });
+        const skid = Math.abs(w.slip);
+        const speed = Math.abs(w.vx);
+        const rate = clamp(skid/360 + speed/2100, 0.06, 0.95);
+        if ((skid > 35 || speed > 260) && Math.random() < rate*0.58){
+          spawnWheelDust(w, rate, surface);
         }
       }
     }
@@ -2182,14 +2687,176 @@
     ctx.restore();
   }
 
+  function drawTracks(){
+    if (!tracks.length) return;
+    const surface = surfaceAt(car.x);
+    const rgb = surface === 'snow' ? '92,124,148' : (surface === 'sand' ? '112,78,42' : '46,34,22');
+    const BUCKETS = 6;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 3.1;
+    for (let b=0;b<BUCKETS;b++){
+      let any = false;
+      ctx.beginPath();
+      for (const t of tracks){
+        const a = clamp(t.life/t.max, 0, 1);
+        if (a <= 0) continue;
+        const idx = Math.min(BUCKETS-1, Math.floor(a*BUCKETS));
+        if (idx !== b) continue;
+        const ca = Math.cos(t.a), sa = Math.sin(t.a);
+        ctx.moveTo(t.x - ca*3.2, t.y - sa*3.2);
+        ctx.lineTo(t.x + ca*3.2, t.y + sa*3.2);
+        any = true;
+      }
+      if (!any) continue;
+      ctx.strokeStyle = 'rgb(' + rgb + ')';
+      ctx.globalAlpha = ((b + 0.5)/BUCKETS) * 0.34;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawParticles(){
     for (const p of particles){
       const a = clamp(p.life/p.max, 0, 1);
-      ctx.fillStyle = 'rgba('+p.color+','+(a*0.55).toFixed(3)+')';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r*(1.4-a*0.4), 0, Math.PI*2);
-      ctx.fill();
+      if (p.kind === 'spark'){
+        ctx.fillStyle = 'rgba('+p.color+','+(a*0.9).toFixed(3)+')';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r*(1.1-a*0.25), 0, Math.PI*2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba('+p.color+','+(a*(p.kind === 'smoke' ? 0.42 : 0.50)).toFixed(3)+')';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r*(1.55-a*0.55), 0, Math.PI*2);
+        ctx.fill();
+      }
     }
+  }
+
+  /* передний план: тёмные силуэты у нижней кромки, движутся быстрее мира */
+  function drawForeground(){
+    const th = activeMap.theme;
+    const surface = th.surface || activeMap.surface || 'grass';
+    const off = camera.x*1.28;
+    const span = vw + 220;
+    const spacing = Math.max(88, Math.min(150, vw/6.5));
+    const base = vh + 2;
+    ctx.save();
+    ctx.globalAlpha = 0.42;
+    if (surface === 'snow'){
+      ctx.fillStyle = '#2f4a5f';
+      for (let i=0;i<9;i++){
+        const raw = i*spacing*1.15 - off*0.96;
+        const x = ((raw % span) + span) % span - 110;
+        const w = 70 + hash(i*4.3)*80;
+        const h = 15 + hash(i*2.7)*22;
+        ctx.beginPath();
+        ctx.moveTo(x-w, base);
+        ctx.quadraticCurveTo(x-w*0.25, base-h, x+w*0.35, base-h*0.55);
+        ctx.quadraticCurveTo(x+w*0.75, base-h*0.2, x+w, base);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.strokeStyle = '#31566c'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+      for (let i=0;i<13;i++){
+        const raw = i*spacing*0.81 - off*1.1 + 30;
+        const x = ((raw % span) + span) % span - 110;
+        const h = 20 + hash(i*5.1)*26;
+        ctx.beginPath();
+        for (let k=-1;k<=1;k++){
+          ctx.moveTo(x+k*4, base);
+          ctx.quadraticCurveTo(x+k*8, base-h*0.55, x+k*12 + Math.sin(time*1.6+i)*2, base-h);
+        }
+        ctx.stroke();
+      }
+    } else if (surface === 'sand'){
+      ctx.fillStyle = '#785a33';
+      ctx.strokeStyle = '#6d5330';
+      ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      for (let i=0;i<11;i++){
+        const raw = i*spacing - off;
+        const x = ((raw % span) + span) % span - 110;
+        const h = 18 + hash(i*3.9)*26;
+        ctx.beginPath(); ctx.ellipse(x, base, 42+hash(i)*40, 8+hash(i*2.1)*8, 0, 0, Math.PI*2); ctx.fill();
+        for (let k=-1;k<=1;k++){
+          ctx.beginPath(); ctx.moveTo(x+k*5, base-3);
+          ctx.quadraticCurveTo(x+k*10, base-h*0.5, x+k*15+Math.sin(time*1.8+i+k)*2, base-h);
+          ctx.stroke();
+        }
+      }
+    } else {
+      ctx.fillStyle = '#204b38';
+      ctx.strokeStyle = '#245640';
+      ctx.lineWidth = 2.8; ctx.lineCap = 'round';
+      for (let i=0;i<13;i++){
+        const raw = i*spacing*0.9 - off;
+        const x = ((raw % span) + span) % span - 110;
+        const h = 22 + hash(i*3.1)*30;
+        for (let k=-2;k<=2;k++){
+          ctx.beginPath();
+          ctx.moveTo(x+k*4, base);
+          ctx.quadraticCurveTo(x+k*8, base-h*0.55, x+k*13 + Math.sin(time*1.7+i*0.7+k)*2.4, base-h*(1-Math.abs(k)*0.12));
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  /* погода и атмосфера: снег, песчаная дымка или летящая пыльца */
+  function drawWeather(){
+    const type = activeMap.theme.weather;
+    if (!type) return;
+    ctx.save();
+    if (type === 'snow'){
+      for (let i=0;i<46;i++){
+        const sp = 0.55 + hash(i*1.7)*0.85;
+        const x = ((hash(i*2.3)*vw - camera.x*0.05 + Math.sin(time*0.7 + i)*18) % vw + vw) % vw;
+        const y = ((hash(i*3.1)*vh + time*(24 + sp*36)) % (vh + 20)) - 10;
+        const r = 1.1 + hash(i*4.7)*2.2;
+        ctx.fillStyle = 'rgba(255,255,255,' + (0.24 + hash(i*5.3)*0.34).toFixed(3) + ')';
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.fill();
+      }
+    } else if (type === 'sand'){
+      for (let i=0;i<14;i++){
+        const y = vh*(0.18 + hash(i*2.9)*0.62);
+        const len = 44 + hash(i*1.9)*95;
+        const x = ((hash(i*3.7)*vw - camera.x*0.08 - time*(28+hash(i)*34)) % (vw + 180) + (vw + 180)) % (vw + 180) - 90;
+        ctx.strokeStyle = 'rgba(255,229,178,' + (0.045 + hash(i*4.1)*0.055).toFixed(3) + ')';
+        ctx.lineWidth = 1.4 + hash(i*5.7)*2.2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x+len*0.5, y - 7 - hash(i)*8, x+len, y + 2);
+        ctx.stroke();
+      }
+    } else {
+      for (let i=0;i<18;i++){
+        const x = ((hash(i*2.7)*vw - camera.x*0.10 + time*(9+hash(i)*10)) % vw + vw) % vw;
+        const y = vh*(0.16 + hash(i*4.3)*0.62) + Math.sin(time*0.8 + i*1.3)*10;
+        const r = 1.2 + hash(i*3.3)*2.1;
+        ctx.fillStyle = 'rgba(255,240,190,' + (0.13 + hash(i*5.9)*0.18).toFixed(3) + ')';
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  /* лёгкие штрихи у краёв экрана на высокой скорости */
+  function drawSpeedStreaks(){
+    const speedNorm = clamp((Math.abs(car.vx) - 620)/1000, 0, 1);
+    if (speedNorm <= 0 || state !== 'play') return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i=0;i<9;i++){
+      const edge = i % 2;
+      const xBase = edge ? vw*(0.76 + hash(i*2.1)*0.22) : vw*(0.01 + hash(i*2.1)*0.20);
+      const x = ((xBase - time*(180 + hash(i)*140)*speedNorm) % vw + vw) % vw;
+      const y = vh*(0.16 + hash(i*3.7)*0.56);
+      const len = 16 + hash(i*4.9)*34;
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.05 + speedNorm*0.15).toFixed(3) + ')';
+      ctx.lineWidth = 1.1 + hash(i*6.1)*1.2;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x+len, y); ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /* ======================= кадр ======================= */
@@ -2215,32 +2882,87 @@
 
     for (const c of coins) if (!c.got && c.x > left-40 && c.x < right+40) drawCoin(c);
     for (const c of cans)  if (!c.got && c.x > left-40 && c.x < right+40) drawCan(c);
-    drawFloaters();
 
+    drawTracks();
     drawParticles();
     drawCar();
+    drawFloaters();
 
     ctx.restore();
 
-    // виньетка
-    if (!gfx.vignette){
-      const vg = ctx.createRadialGradient(vw/2, vh*0.52, Math.min(vw,vh)*0.42, vw/2, vh*0.52, Math.max(vw,vh)*0.78);
-      vg.addColorStop(0,'rgba(0,0,0,0)');
-      vg.addColorStop(1,'rgba(4,10,20,.38)');
-      gfx.vignette = vg;
-    }
-    ctx.fillStyle = gfx.vignette;
-    ctx.fillRect(0,0,vw,vh);
+    drawForeground();
+    drawSpeedStreaks();
+    drawWeather();
   }
 
   /* ======================= частицы и сбор ======================= */
+  function pushParticle(p){
+    if (particles.length > 220) particles.splice(0, particles.length - 220);
+    particles.push(p);
+  }
+
+  function spawnWheelDust(w, strength, surface){
+    const th = activeMap.theme;
+    const col = th.dust || (surface === 'snow' ? '236,246,255' : '176,142,96');
+    const n = strength > 0.58 && Math.random() < 0.45 ? 2 : 1;
+    for (let i=0;i<n;i++){
+      const x = w.contactX != null ? w.contactX : w.x;
+      const y = w.contactY != null ? w.contactY : terrainY(w.x) + 2;
+      pushParticle({
+        x, y,
+        vx: -w.vx*0.16 + rand(-52,26),
+        vy: rand(-115,-26) * (surface === 'snow' ? 0.62 : 1),
+        life: rand(0.45,0.82), max: 0.82,
+        r: rand(2.4,6.8) * (0.8 + strength*0.4),
+        color: col, g: surface === 'snow' ? 80 : 205, kind:'dust'
+      });
+    }
+  }
+
+  function spawnLandingDust(w, impact){
+    const surface = surfaceAt(w.x);
+    const th = activeMap.theme;
+    const col = th.dust || (surface === 'snow' ? '236,246,255' : '176,142,96');
+    const n = clamp(Math.floor(impact/95), 5, 14);
+    const gy = terrainY(w.x) + 2;
+    for (let i=0;i<n;i++){
+      pushParticle({
+        x: w.x + rand(-14,14), y: gy,
+        vx: -w.vx*0.12 + rand(-125,125),
+        vy: rand(-125,-20) * (surface === 'snow' ? 0.55 : 1),
+        life: rand(0.45,0.85), max: 0.85,
+        r: rand(2.5,6.5), color: col,
+        g: surface === 'snow' ? 70 : 210, kind:'dust'
+      });
+    }
+  }
+
   function sparkle(x,y,color){
-    if (particles.length > 190) particles.splice(0, particles.length - 190);
     for (let i=0;i<7;i++){
       const a = rand(0,Math.PI*2), sp = rand(40,150);
-      particles.push({ x, y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-60,
+      pushParticle({ x, y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-60,
         life:0.6, max:0.6, r:rand(1.5,3.5), color: color||'255,225,120', g:260, kind:'spark' });
     }
+  }
+
+  function updateTracks(dt){
+    for (let i=tracks.length-1;i>=0;i--){
+      tracks[i].life -= dt;
+      if (tracks[i].life <= 0) tracks.splice(i,1);
+    }
+    if (state !== 'play') return;
+    for (const w of wheels){
+      if (!w.grounded || Math.abs(w.vx) < 75) continue;
+      if (w.trackX && Math.abs(w.x - w.trackX) < 17) continue;
+      const tx = w.contactX != null ? w.contactX : w.x;
+      const ty = w.contactY != null ? w.contactY : terrainY(w.x) + 1;
+      tracks.push({
+        x: tx, y: ty, a: Math.atan(terrainSlope(w.x)),
+        life: 4.4, max: 4.4, w: 3.1
+      });
+      w.trackX = w.x;
+    }
+    if (tracks.length > 170) tracks.splice(0, tracks.length - 170);
   }
 
   function updateParticles(dt){
@@ -2282,7 +3004,7 @@
           x:c.x, y:c.y - 10, vy:-74, life:1.05, max:1.05,
           text:'+' + value, color:'rgb(' + col + ')'
         });
-        beep(720 + Math.min(900, value*0.6), 0.10, 'triangle', 0.075);
+        coinSound(value);
         sparkle(c.x, c.y, col);
       }
     }
@@ -2293,8 +3015,7 @@
       if (dx*dx + dy*dy < 4200){
         c.got = true;
         fuel = Math.min(100, fuel + CAN_REFILL);
-        beep(420, 0.22, 'sine', 0.11);
-        setTimeout(() => beep(680, 0.18, 'sine', 0.09), 90);
+        fuelSound();
         sparkle(c.x, c.y, '255,140,110');
       }
     }
@@ -2350,6 +3071,9 @@
       const diff = difficultyInfoAt(car.x);
       fuel = Math.max(0, fuel - (input.gas ? 3.5 : 0.8)*diff.fuelDrainMul*dt);
       distance = computeDistance();
+      if (!wheels[0].grounded && !wheels[1].grounded) runAirTime += dt;
+      const kmhNow = Math.abs(car.vx)*3.6/PX_PER_M;
+      if (kmhNow > runTopSpeed) runTopSpeed = kmhNow;
       updateBestsForDistance(Math.floor(distance));
       ensureSpawns(false);
       collect();
@@ -2376,11 +3100,11 @@
 
   const ui = {
     dist: $('dist'), coins: $('coins'), best: $('best'),
-    fuelFill: $('fuelFill'), speedVal: $('speedVal'),
+    fuelFill: $('fuelFill'), speedVal: $('speedVal'), speedFill: $('speedFill'),
     airHint: $('airHint'), airHintText: $('airHintText'), continueBtn: $('continueBtn')
   };
   const hudCache = {
-    dist:-1, coins:-1, best:-1, fuel:-1, low:null, speed:-1,
+    dist:-1, coins:-1, best:-1, fuel:-1, low:null, speed:-1, speedPct:-1,
     air:null, up:null, down:null, airText:'', timer:1
   };
   function updateHud(dt, force){
@@ -2402,8 +3126,14 @@
     }
     const low = f < 22;
     if (low !== hudCache.low){ ui.fuelFill.classList.toggle('low', low); hudCache.low = low; }
-    const spd = Math.round(Math.abs(car.vx)*3.6/PX_PER_M);
+    const kmhExact = Math.abs(car.vx)*3.6/PX_PER_M;
+    const spd = Math.round(kmhExact);
     if (spd !== hudCache.speed){ ui.speedVal.textContent = spd; hudCache.speed = spd; }
+    const spdPct = clamp(Math.round(kmhExact/130*100), 0, 100);
+    if (spdPct !== hudCache.speedPct && ui.speedFill){
+      ui.speedFill.style.width = spdPct + '%';
+      hudCache.speedPct = spdPct;
+    }
 
     const airborne = state === 'play' && !wheels[0].grounded && !wheels[1].grounded;
     if (airborne !== hudCache.air){ ui.airHint.classList.toggle('show', airborne); hudCache.air = airborne; }
@@ -2419,17 +3149,45 @@
   }
 
   function updateAudio(){
-    if (!audio.ctx || !audio.gain) return;
+    if (!audio.ctx || !audio.engine || !audio.surface) return;
     const nowMs = performance.now();
-    if (audio.lastAt != null && nowMs - audio.lastAt < 50) return;
+    if (audio.lastAt && nowMs - audio.lastAt < 50) return;
     audio.lastAt = nowMs;
-    const t = audio.ctx.currentTime;
-    const target = (audio.muted || state !== 'play' || fuel <= 0) ? 0 : (input.gas ? 0.05 : 0.018);
-    audio.gain.gain.setTargetAtTime(target, t, 0.06);
-    const spd = Math.min(Math.abs(car.vx), 1700);
-    const f = 52 + spd*0.08 + (input.gas ? 12 : 0);
-    audio.osc.frequency.setTargetAtTime(f, t, 0.05);
-    audio.osc2.frequency.setTargetAtTime(f*0.5, t, 0.05);
+    const ac = audio.ctx;
+    const t = ac.currentTime;
+    const playing = state === 'play' && fuel > 0;
+    const surface = surfaceAt(car.x);
+    let wheelOmega = 0, groundedCount = 0, slipMax = 0;
+    for (const w of wheels){
+      wheelOmega += Math.abs(w.w);
+      if (w.grounded){ groundedCount++; slipMax = Math.max(slipMax, Math.abs(w.slip)); }
+    }
+    const omegaMax = Math.max(1, tune.engineOmega*1.08);
+    let rpmTarget = groundedCount ? (wheelOmega/groundedCount)/omegaMax : (input.gas ? 0.76 : 0.32);
+    if (playing && input.gas) rpmTarget = Math.max(rpmTarget, 0.24);
+    if (playing && groundedCount && slipMax > 75) rpmTarget += slipMax/900;
+    rpmTarget = clamp(rpmTarget, 0.08, 1);
+    audio.rpm = lerp(audio.rpm, rpmTarget, 0.24);
+    const loadTarget = playing ? (input.gas ? 1 : 0.22) : 0;
+    audio.load = lerp(audio.load, loadTarget, 0.20);
+    const freq = 46 + audio.rpm*132 + audio.load*13;
+    audio.engine.osc.frequency.setTargetAtTime(freq, t, 0.045);
+    audio.engine.sub.frequency.setTargetAtTime(freq*0.5, t, 0.045);
+    audio.engine.harm.frequency.setTargetAtTime(freq*2.02, t, 0.045);
+    audio.engine.filter.frequency.setTargetAtTime(250 + audio.rpm*980 + audio.load*300, t, 0.06);
+    const engineGain = playing ? 0.034 + audio.load*0.066 : 0;
+    audio.engine.gain.gain.setTargetAtTime(audio.muted ? 0 : engineGain, t, 0.07);
+
+    const speedNorm = clamp(Math.abs(car.vx)/1700, 0, 1);
+    audio.speed = lerp(audio.speed, speedNorm, 0.20);
+    audio.skid = lerp(audio.skid, clamp(slipMax/650, 0, 1), 0.24);
+    const tireTarget = groundedCount ? clamp(speedNorm*0.045 + audio.skid*0.14, 0, 0.16) : 0;
+    audio.tire = lerp(audio.tire, tireTarget, 0.20);
+    audio.surface.tireGain.gain.setTargetAtTime(audio.muted || !playing ? 0 : audio.tire, t, 0.06);
+    const tireFreq = surface === 'snow' ? 1380 : (surface === 'sand' ? 440 : 720);
+    audio.surface.tireFilter.frequency.setTargetAtTime(tireFreq + audio.skid*620, t, 0.08);
+    audio.surface.windGain.gain.setTargetAtTime(
+      audio.muted || !playing ? 0 : audio.speed*audio.speed*0.065, t, 0.12);
   }
 
   /* ======================= меню: карта, машина, улучшения ======================= */
@@ -2463,7 +3221,7 @@
     const mapRecord = mapBest(activeMap.id);
     $('mapNote').textContent = activeMap.note + (mapRecord ? ' Лучший заезд: ' + formatCoins(mapRecord) + ' м.' : '');
     $('brandMap').textContent = activeMap.name.toUpperCase();
-    document.title = 'Hill Climb Racing — ' + activeMap.name;
+    document.title = 'Горный заезд — ' + activeMap.name;
   }
 
   function carStats(){
@@ -2758,6 +3516,9 @@
     $('overTip').textContent = crashTip || 'Следи за наклоном машины и скоростью на спусках.';
     $('overDist').textContent = Math.floor(distance);
     $('overCoins').textContent = formatCoins(coinsRun);
+    const airText = (Math.floor(runAirTime*10)/10).toString().replace('.', ',') + ' с';
+    if ($('overAir')) $('overAir').textContent = airText;
+    if ($('overSpeed')) $('overSpeed').textContent = String(Math.round(runTopSpeed));
     syncBestLabels();
     if (overTimer) clearTimeout(overTimer);
     overTimer = setTimeout(() => {
@@ -2852,6 +3613,7 @@
 
     updateGame(dt);
     updateDriver(dt);
+    updateTracks(dt);
     updateParticles(dt);
     updateCamera(dt);
     updateHud(dt);
@@ -2872,8 +3634,20 @@
 
   /* ======================= отладка / автотест ======================= */
   window.HCR = {
-    car, wheels, driver, camera, coins, cans, particles, floaters,
+    car, wheels, driver, camera, coins, cans, particles, floaters, tracks,
     maps: MAPS, cars: CARS, branches: UPGRADE_BRANCHES,
+    get stats(){ return { airTime:runAirTime, topSpeed:runTopSpeed }; },
+    get fx(){ return { particles:particles.length, tracks:tracks.length }; },
+    get audioState(){
+      return {
+        muted: audio.muted, unlocked: !!audio.ctx,
+        rpm: Math.round(audio.rpm*1000)/1000,
+        load: Math.round(audio.load*1000)/1000,
+        tire: Math.round(audio.tire*1000)/1000,
+        surface: surfaceAt(car.x),
+        engineGain: audio.engine ? Math.round(audio.engine.gain.gain.value*1000)/1000 : 0
+      };
+    },
     get state(){ return state; },
     set state(v){ state = v; },
     get fuel(){ return fuel; },
@@ -2915,10 +3689,10 @@
     stepN(n){ for (let i=0;i<n;i++) physics(FD); },
     gas(v){ input.gas = v; },
     brake(v){ input.brake = v; },
-    update(dt){ updateGame(dt); updateDriver(dt); updateParticles(dt); updateCamera(dt); updateHud(0, true); },
+    update(dt){ updateGame(dt); updateDriver(dt); updateTracks(dt); updateParticles(dt); updateCamera(dt); updateHud(0, true); },
     draw(){ draw(); },
     selectMap, selectCar, buyUpgrade, getUpgrades, resetProgress,
-    ensureSpawns, collect,
+    ensureSpawns, collect, surfaceAt,
     terrainY, rawHill, coinValueAt, coinTierAt
   };
 

@@ -168,7 +168,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_solo_games_served_under_prefixes(self) -> None:
         cases = (
             ("solitaire", "Косынка", "game.js"),
-            ("hill-climb", "Hill Climb", None),
+            ("hill-climb", "Горный заезд", None),
             ("subway-runner", "Subway Runner", None),
         )
         for game, marker, script in cases:
