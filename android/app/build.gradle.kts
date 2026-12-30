@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.gradle.api.GradleException
 import org.gradle.api.tasks.Sync
 
@@ -10,13 +11,43 @@ plugins {
 val gamesDir = rootProject.projectDir.parentFile.resolve("Games")
 val generatedPythonDir = layout.buildDirectory.dir("generated/chaquopy/python")
 val generatedAssetsDir = layout.buildDirectory.dir("generated/gamesAssets")
+val versionPropertiesFile = rootProject.projectDir.resolve("version.properties")
+val versionProperties = Properties().also { props ->
+    if (versionPropertiesFile.isFile) {
+        versionPropertiesFile.inputStream().use { props.load(it) }
+    }
+}
+val defaultVersionName = versionProperties.getProperty("versionName")?.trim().orEmpty()
+if (defaultVersionName.isEmpty()) {
+    throw GradleException("android/version.properties должен содержать versionName")
+}
+val defaultVersionMatch = Regex("""^(\d+)\.(\d+)\.(\d+)([-+][0-9A-Za-z.-]+)?$""")
+    .matchEntire(defaultVersionName)
+    ?: throw GradleException(
+        "versionName в android/version.properties должен иметь вид MAJOR.MINOR.PATCH, " +
+            "получено '$defaultVersionName'",
+    )
+val defaultMajor = defaultVersionMatch.groupValues[1].toInt()
+val defaultMinor = defaultVersionMatch.groupValues[2].toInt()
+val defaultPatch = defaultVersionMatch.groupValues[3].toInt()
+if (defaultMinor > 99 || defaultPatch > 99) {
+    throw GradleException(
+        "minor и patch в versionName должны быть не больше 99, получено '$defaultVersionName'",
+    )
+}
+val defaultVersionCode = defaultMajor * 10000 + defaultMinor * 100 + defaultPatch
+if (defaultVersionCode < 1 || defaultVersionCode > 2100000000) {
+    throw GradleException(
+        "versionCode $defaultVersionCode для '$defaultVersionName' вне допустимого диапазона Android",
+    )
+}
 val androidVersionName = System.getenv("ANDROID_VERSION_NAME")
     ?.takeIf { it.isNotBlank() }
-    ?: "1.0"
+    ?: defaultVersionName
 val androidVersionCode = System.getenv("ANDROID_VERSION_CODE")
     ?.takeIf { it.isNotBlank() }
     ?.toIntOrNull()
-    ?: 1
+    ?: defaultVersionCode
 val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")

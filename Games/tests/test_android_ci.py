@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -71,6 +72,71 @@ class ReleaseVersionScriptTests(unittest.TestCase):
                 self.assertTrue(result.stderr.strip())
 
 
+class VersionFileTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.script = ROOT / "android" / "version-from-file.sh"
+        cls.version_file = ROOT / "android" / "version.properties"
+
+    def test_version_properties_exists_with_semver_name(self) -> None:
+        self.assertTrue(self.version_file.is_file(), self.version_file)
+        text = self.version_file.read_text(encoding="utf-8")
+        self.assertIn("versionName=1.0.0", text)
+
+    def test_derives_version_from_properties(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "version.properties"
+            path.write_text("versionName=2.3.4\n", encoding="utf-8")
+            result = subprocess.run(
+                ["bash", str(self.script), str(path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                parse_version_lines(result.stdout),
+                {"version_name": "2.3.4", "version_code": "20304"},
+            )
+
+    def test_reads_default_version_file(self) -> None:
+        result = subprocess.run(
+            ["bash", str(self.script)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            parse_version_lines(result.stdout),
+            {"version_name": "1.0.0", "version_code": "10000"},
+        )
+
+    def test_rejects_missing_or_invalid_version_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "version.properties"
+            for content in ("", "other=1.2.3\n", "versionName=1.2\n"):
+                with self.subTest(content=content):
+                    path.write_text(content, encoding="utf-8")
+                    result = subprocess.run(
+                        ["bash", str(self.script), str(path)],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertTrue(result.stderr.strip())
+            missing = Path(tmp) / "missing.properties"
+            result = subprocess.run(
+                ["bash", str(self.script), str(missing)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue(result.stderr.strip())
+
+
 class AndroidCiConfigTests(unittest.TestCase):
     def test_android_ci_workflow_builds_and_uploads_debug_apk(self) -> None:
         path = ROOT / ".github" / "workflows" / "android-ci.yml"
@@ -102,6 +168,11 @@ class AndroidCiConfigTests(unittest.TestCase):
         for marker in (
             "tags:",
             "'v*'",
+            "branches:",
+            "main",
+            "android/version.properties",
+            "workflow_dispatch:",
+            "release_tag:",
             "contents: write",
             "ANDROID_HOME",
             "sdkmanager --install \"platforms;android-34\" \"build-tools;34.0.0\"",
@@ -113,16 +184,23 @@ class AndroidCiConfigTests(unittest.TestCase):
             "ANDROID_KEY_PASSWORD",
             "softprops/action-gh-release",
             "android/version-from-tag.sh",
-            "ANDROID_VERSION_NAME=$VERSION_NAME",
-            "ANDROID_VERSION_CODE=$VERSION_CODE",
+            "android/version-from-file.sh",
+            "ANDROID_VERSION_NAME: ${{ needs.plan.outputs.version_name }}",
+            "ANDROID_VERSION_CODE: ${{ needs.plan.outputs.version_code }}",
             "EVENT_NAME: ${{ github.event_name }}",
             "REF_NAME: ${{ github.ref_name }}",
+            "INPUT_RELEASE_TAG: ${{ inputs.release_tag }}",
+            "fetch-depth: 2",
+            "git ls-remote",
+            "git cat-file -e",
             "steps.signing.outputs.signed != 'true'",
             "apksigner",
             "verify --verbose --print-certs",
             '"dist/games-lan-${VERSION}-release.apk"',
-            "games-lan-${{ steps.version.outputs.version_name }}-apk",
-            "if: startsWith(github.ref, 'refs/tags/')",
+            "games-lan-${{ needs.plan.outputs.version_name }}-apk",
+            "tag_name: ${{ needs.plan.outputs.release_tag }}",
+            "target_commitish: ${{ github.sha }}",
+            "fail_on_unmatched_files: true",
             "::error::",
             "exit 1",
         ):
@@ -137,9 +215,32 @@ class AndroidCiConfigTests(unittest.TestCase):
         self.assertIn("missing+=(\"$name\")", text)
         self.assertIn("Для release-тега", text)
         self.assertIn(
-            "if: steps.signing.outputs.signed != 'true' && !startsWith(github.ref, 'refs/tags/')",
+            "if: needs.plan.outputs.is_release == 'true'",
             text,
         )
+        self.assertIn(
+            "if: steps.signing.outputs.signed != 'true' && needs.plan.outputs.is_release != 'true'",
+            text,
+        )
+
+    def test_release_workflow_is_cd_for_main_version_bumps(self) -> None:
+        text = (ROOT / ".github" / "workflows" / "android-release.yml").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "needs: plan",
+            "if: needs.plan.outputs.should_build == 'true'",
+            "IS_RELEASE=true",
+            "SHOULD_BUILD=false",
+            "::warning::",
+            "secrets подписи Android",
+            "RELEASE_TAG=\"v${VERSION_NAME}\"",
+            "Релиз версии",
+            "не изменилась",
+            "уже существует",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, text)
 
     def test_release_signing_config_uses_environment(self) -> None:
         path = ROOT / "android" / "app" / "build.gradle.kts"
@@ -152,6 +253,9 @@ class AndroidCiConfigTests(unittest.TestCase):
             "ANDROID_KEY_PASSWORD",
             "ANDROID_VERSION_NAME",
             "ANDROID_VERSION_CODE",
+            "version.properties",
+            "defaultVersionName",
+            "defaultVersionCode",
             "versionCode = androidVersionCode",
             "versionName = androidVersionName",
             "GradleException",
@@ -210,9 +314,13 @@ class AndroidCiConfigTests(unittest.TestCase):
             "ANDROID_KEY_ALIAS",
             "ANDROID_KEY_PASSWORD",
             "version-from-tag.sh",
+            "version-from-file.sh",
+            "version.properties",
             "apksigner",
             "games-lan-<version>-release.apk",
             "fallback",
+            "release_tag",
+            "push в `main`",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, text)

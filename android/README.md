@@ -53,14 +53,16 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 сгенерируйте wrapper установленным Gradle (`gradle wrapper`). Файл
 `local.properties` с путём к SDK создаётся локально и не коммитится.
 
-Версия по умолчанию — `versionName = "1.0"`, `versionCode = 1`. Для
+Версия по умолчанию берётся из `android/version.properties`
+(`versionName=1.0.0`; `versionCode` вычисляется как
+`major*10000 + minor*100 + patch` — для `1.0.0` это `10000`). Для
 детерминированной сборки версии из тега можно задать переменные окружения
 `ANDROID_VERSION_NAME` и `ANDROID_VERSION_CODE` (их подставляет release-workflow
 через `android/version-from-tag.sh`: тег `v1.2.3` → `versionName=1.2.3`,
-`versionCode=10203` по формуле `major*10000 + minor*100 + patch`). Подписанная
-release-сборка требует одновременно `ANDROID_KEYSTORE_PATH`,
-`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и `ANDROID_KEY_PASSWORD`;
-при запуске задачи `*Release*` без них Gradle падает с понятной ошибкой.
+`versionCode=10203`). Подписанная release-сборка требует одновременно
+`ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и
+`ANDROID_KEY_PASSWORD`; при запуске задачи `*Release*` без них Gradle падает с
+понятной ошибкой.
 
 > **Статус проверки:** в текущем Termux-окружении репозитория по-прежнему нет
 > `java`, `gradle` и Android SDK (доступен только `adb`), поэтому локальная
@@ -77,22 +79,34 @@ release-сборка требует одновременно `ANDROID_KEYSTORE_P
   вручную (`workflow_dispatch`). Ставит JDK 17, Python 3.10, Android SDK 34,
   Gradle 8.7, собирает `gradle :app:assembleDebug` и публикует artifact
   `games-lan-debug-apk` с файлом `app-debug.apk`.
-- `.github/workflows/android-release.yml` — запускается на теги `v*`
-  (например `v1.0.0`) и вручную (`workflow_dispatch`). Для тега:
-  - версия вычисляется скриптом `android/version-from-tag.sh`: `versionName`
-    берётся из тега (`v1.2.3` → `1.2.3`), `versionCode` —
-    `major*10000 + minor*100 + patch` (`10203`);
-  - обязательны все четыре secrets подписи — при отсутствии любого workflow
-    падает с понятной ошибкой и не публикует неподписанный release;
+- `.github/workflows/android-release.yml` — CD-конвейер релизов:
+  - **автоматический выпуск при push в `main`**: workflow запускается при
+    изменении `android/version.properties`, читает версию через
+    `android/version-from-file.sh` и, если `versionName` изменился, а тега
+    `v<version>` ещё нет, собирает подписанный release APK, создаёт тег,
+    GitHub Release и artifact. Если версия не изменилась или тег уже
+    существует, сборка пропускается; если secrets подписи не настроены,
+    автоматический релиз из `main` пропускается с предупреждением
+    (`::warning::`), чтобы обычный merge не ломал CI;
+  - **ручной выпуск из ветки `main`**: `workflow_dispatch` с параметром
+    `release_tag` (например `v1.0.0`) проверяет тег через
+    `android/version-from-tag.sh`, требует secrets подписи, собирает release
+    APK и создаёт GitHub Release; пустой `release_tag` — debug fallback без
+    релиза;
+  - **выпуск по тегу `v*`** (например `v1.0.0`) — прежний способ: версия
+    вычисляется скриптом `android/version-from-tag.sh` (`versionName` из тега,
+    `versionCode` — `major*10000 + minor*100 + patch`), обязательны все четыре
+    secrets подписи — при отсутствии любого workflow падает с понятной ошибкой
+    и не публикует неподписанный release;
   - собирается подписанный `gradle :app:assembleRelease`, подпись проверяется
     через `apksigner verify --verbose --print-certs`;
   - APK копируется как `games-lan-<version>-release.apk`, загружается
     artifact `games-lan-<version>-apk` и прикрепляется к GitHub Release.
-  
-  Для ручного `workflow_dispatch` без secrets допустим fallback: собирается
-  debug APK (`games-lan-1.0.0-dev-debug.apk`) и загружается только artifact,
-  GitHub Release не создаётся. Если при `workflow_dispatch` заданы все secrets,
-  собирается подписанный release APK.
+
+  Для ручного `workflow_dispatch` без `release_tag` и без secrets допустим
+  fallback: собирается debug APK (`games-lan-1.0.0-dev-debug.apk`) и
+  загружается только artifact, GitHub Release не создаётся. Если при
+  `workflow_dispatch` заданы все secrets, собирается подписанный release APK.
 
 Secrets для подписанного release APK:
 
@@ -103,7 +117,20 @@ Secrets для подписанного release APK:
 | `ANDROID_KEY_ALIAS` | имя ключа |
 | `ANDROID_KEY_PASSWORD` | пароль ключа |
 
-Для выпуска версии:
+Для автоматического выпуска версии (CD):
+
+1. Изменить `versionName` в `android/version.properties`, например на `1.0.1`.
+2. Влить изменение в `main` (обычный PR/merge).
+3. Workflow `Android Release` сам создаст тег `v1.0.1`, соберёт подписанный
+   `games-lan-1.0.1-release.apk` и опубликует GitHub Release.
+
+Первый релиз текущей версии `1.0.0` или ручной выпуск без локального тега:
+
+```bash
+gh workflow run android-release.yml -f release_tag=v1.0.0
+```
+
+По-прежнему поддерживается выпуск пушем тега:
 
 ```bash
 git tag v1.0.0
@@ -184,7 +211,9 @@ android/
 ├── settings.gradle.kts
 ├── build.gradle.kts
 ├── gradle.properties
+├── version.properties
 ├── version-from-tag.sh
+├── version-from-file.sh
 └── app/
     ├── build.gradle.kts
     ├── proguard-rules.pro
