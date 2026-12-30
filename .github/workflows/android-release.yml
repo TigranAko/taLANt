@@ -26,6 +26,54 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Compute version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            OUTPUT="$(bash android/version-from-tag.sh "$REF_NAME")"
+          else
+            OUTPUT=$'version_name=1.0.0-dev\nversion_code=1'
+          fi
+          echo "$OUTPUT" >> "$GITHUB_OUTPUT"
+          VERSION_NAME="$(printf '%s\n' "$OUTPUT" | sed -n 's/^version_name=//p')"
+          VERSION_CODE="$(printf '%s\n' "$OUTPUT" | sed -n 's/^version_code=//p')"
+          if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ]; then
+            echo "::error::Не удалось определить версию Android"
+            exit 1
+          fi
+          echo "ANDROID_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "ANDROID_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "Android version: $VERSION_NAME ($VERSION_CODE)"
+
+      - name: Verify release signing secrets
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          missing=()
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Для release-тега ${GITHUB_REF_NAME} не заданы secrets: ${missing[*]}. Добавьте их в Settings → Secrets and variables → Actions; неподписанный release для тега не публикуется."
+            exit 1
+          fi
+
+      - name: Determine signing mode
+        id: signing
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && \
+             [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && \
+             [ -n "$ANDROID_KEY_ALIAS" ] && \
+             [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -60,33 +108,56 @@ jobs:
           gradle-version: '8.7'
 
       - name: Decode release keystore
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: steps.signing.outputs.signed == 'true'
         run: |
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-
-      - name: Build debug APK
-        working-directory: android
-        run: gradle :app:assembleDebug
+          if [ ! -s "$RUNNER_TEMP/release.keystore" ]; then
+            echo "::error::Не удалось декодировать release.keystore из ANDROID_KEYSTORE_BASE64"
+            exit 1
+          fi
 
       - name: Build signed release APK
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        if: steps.signing.outputs.signed == 'true'
         working-directory: android
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
         run: gradle :app:assembleRelease
 
+      - name: Verify release APK signature
+        if: steps.signing.outputs.signed == 'true'
+        run: |
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner не найден в ${ANDROID_HOME}/build-tools"
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Build debug APK
+        if: steps.signing.outputs.signed != 'true' && !startsWith(github.ref, 'refs/tags/')
+        working-directory: android
+        run: gradle :app:assembleDebug
+
       - name: Prepare release artifacts
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/games-lan-debug.apk
+          VERSION="${{ steps.version.outputs.version_name }}"
           if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk dist/games-lan-release.apk
+            cp android/app/build/outputs/apk/release/app-release.apk "dist/games-lan-${VERSION}-release.apk"
           fi
+          if [ -f android/app/build/outputs/apk/debug/app-debug.apk ]; then
+            cp android/app/build/outputs/apk/debug/app-debug.apk "dist/games-lan-${VERSION}-debug.apk"
+          fi
+          if [ -z "$(ls -A dist)" ]; then
+            echo "::error::APK не собран: каталог dist пуст"
+            exit 1
+          fi
+          ls -l dist
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: games-lan-apk
+          name: games-lan-${{ steps.version.outputs.version_name }}-apk
           path: dist/*.apk
           if-no-files-found: error
 

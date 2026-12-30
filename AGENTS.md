@@ -40,14 +40,18 @@
 - `Games/android_bridge.py` — Python-бридж для Android-обёртки (запуск/остановка
   `ServerController` через Chaquopy).
 - `android/` — отдельный Android-проект (Kotlin + Chaquopy 17.2, minSdk 24):
-  WebView-портал, foreground service с WakeLock/WifiLock, Gradle-задачи
+  WebView-портал, foreground service с WakeLock/WifiLock, встроенный
+  QR-генератор на чистом Kotlin (без новых зависимостей), Gradle-задачи
   копируют runtime-файлы из `Games/` без дублирования исходников;
+  `android/version-from-tag.sh` вычисляет `versionName`/`versionCode` из тега;
   документация — `android/README.md`.
 - `.github/workflows/android-ci.yml` — CI-сборка debug APK и upload artifact;
-  `.github/workflows/android-release.yml` — сборка APK по тегам `v*` и
-  публикация в GitHub Release (подписанный release APK при наличии secrets
-  `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
-  `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
+  `.github/workflows/android-release.yml` — сборка APK по тегам `v*` с версией
+  из тега и публикация в GitHub Release: для тега обязательны secrets
+  `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+  `ANDROID_KEY_PASSWORD`, собирается подписанный release APK с проверкой
+  `apksigner verify --print-certs` и именем `games-lan-<version>-release.apk`;
+  для `workflow_dispatch` без secrets допустим debug fallback.
 
 ## 3. Запуск и тесты
 

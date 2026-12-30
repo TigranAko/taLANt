@@ -130,9 +130,11 @@ API: `/api/auth/register`, `/api/auth/login`, `/api/auth/me`,
 ## Android-приложение (Chaquopy)
 
 В папке `android/` лежит отдельная Android-обёртка на Kotlin + Chaquopy 17.2:
-она запускает этот же `server.py` внутри APK, открывает портал в WebView и
-показывает LAN-адрес. Исходники игр не дублируются — Gradle-задачи при сборке
-копируют нужные Python- и статические файлы из `Games/`.
+она запускает этот же `server.py` внутри APK, открывает портал в WebView,
+показывает LAN-адрес и умеет показывать QR-код на него (кнопка «QR-код»;
+встроенный генератор на чистом Kotlin, без сторонних зависимостей). Исходники
+игр не дублируются — Gradle-задачи при сборке копируют нужные Python- и
+статические файлы из `Games/`.
 
 ```bash
 cd android
@@ -142,8 +144,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Нужны JDK 17, Android SDK 34, Gradle 8.7+ и Python для Chaquopy. Для CI/CD
 есть GitHub Actions: `android-ci.yml` собирает debug APK на PR/push, а
-`android-release.yml` по тегам `v*` публикует APK в GitHub Release (подпись —
-через secrets). Подробности, разрешения и ограничения — в
+`android-release.yml` по тегам `v*` берёт версию из тега (`v1.2.3` → `1.2.3`,
+`versionCode=10203`), требует secrets подписи, собирает подписанный release
+APK, проверяет подпись через `apksigner` и публикует
+`games-lan-<version>-release.apk` в GitHub Release и artifact. Для
+`workflow_dispatch` без secrets допустим debug fallback; для тега без
+подписи workflow падает с ошибкой. Подробности, разрешения и ограничения — в
 [`../android/README.md`](../android/README.md). В текущем Termux-окружении без
 Java, Gradle и Android SDK локальная сборка APK не запускается, но APK
 собирается в GitHub Actions и проверен на TECNO KG5m (Android 11).
