@@ -123,7 +123,8 @@
     background:radial-gradient(ellipse at 50% 20%,rgba(10,22,40,.42),rgba(5,10,20,.78));
     overflow-y:auto;overscroll-behavior:contain;
     opacity:0;pointer-events:none;transition:opacity .25s ease}
-  .overlay.show{opacity:1;pointer-events:auto}
+  .overlay.show{opacity:1;pointer-events:none}
+  .overlay.show > .card{pointer-events:auto}
   .card{width:min(430px,100%);padding:26px 26px 22px;border-radius:24px;text-align:center;margin:0 auto;
     background:linear-gradient(180deg,rgba(20,34,58,.88),rgba(9,17,32,.92));
     border:1px solid rgba(255,255,255,.13);
@@ -161,7 +162,7 @@
   .btn.ghost{margin-top:9px;background:rgba(255,255,255,.06);color:#d7e3f5;
     border:1px solid rgba(255,255,255,.12);font-size:14px;padding:11px 16px}
   .btn.ghost:hover{background:rgba(255,255,255,.1)}
-  #continueBtn{margin-top:9px;border-color:rgba(255,196,67,.42);color:#ffe2a6;font-size:14px;padding:12px 16px}
+  #continueBtn{flex:none;margin-top:9px;border-color:rgba(255,196,67,.42);color:#ffe2a6;font-size:14px;padding:12px 16px}
   .portal-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;
     min-height:44px;padding:10px 16px;border-radius:14px; /* min-height:44px */
     background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);
@@ -180,8 +181,8 @@
   .menu-card{width:min(470px,100%);padding:22px 22px 18px;display:flex;flex-direction:column;
     max-height:calc(100dvh - 36px);max-height:calc(100vh - 36px)}
   .menu-tagline{margin:7px 4px 0;font-size:11px;line-height:1.4;color:#9fb2cf}
-  .menu-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:13px 0 11px}
-  .menu-tab{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:10px 6px;
+  .menu-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:13px 0 11px}
+  .menu-tab{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:0;padding:10px 6px;
     border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);
     color:#c9d7ec;font-family:inherit;font-size:12.5px;font-weight:800;letter-spacing:.2px;
     cursor:pointer;transition:background .15s,border-color .15s,color .15s}
@@ -337,6 +338,10 @@
     .upg-pips{margin-top:4px}
     .menu-hint{font-size:9px;margin-top:10px}
     .brand-top{font-size:clamp(28px,9vw,38px)}
+  }
+  @media (max-width:360px){
+    .menu-tab{font-size:10.5px;gap:3px;padding:8px 2px}
+    .menu-tab .mt-ico{font-size:12px}
   }
   /* компактный портрет на невысоких экранах: убираем второстепенные подписи */
   @media (max-width:560px) and (max-height:640px){
@@ -545,7 +550,7 @@
   </div>
 </div>
 
-<div class="overlay" id="over" role="dialog" aria-modal="true" aria-label="Заезд окончен">
+<div class="overlay" id="over" role="dialog" aria-modal="true" aria-label="Заезд окончен" aria-hidden="true" inert>
   <div class="card">
     <div class="over-title" id="overTitle">Авария!</div>
     <div class="stats">
@@ -563,7 +568,7 @@
   </div>
 </div>
 
-<div class="overlay" id="paused" role="dialog" aria-modal="true" aria-label="Пауза">
+<div class="overlay" id="paused" role="dialog" aria-modal="true" aria-label="Пауза" aria-hidden="true" inert>
   <div class="card" style="max-width:300px">
     <div class="over-title">Пауза</div>
     <p class="tagline" style="margin:6px 0 18px">Отдохни, горы подождут.</p>
@@ -1224,7 +1229,13 @@
     return code === 'ArrowLeft' || code === 'KeyA' || code === 'ArrowDown' || code === 'KeyS';
   }
 
+  function isTextInputTarget(target){
+    if (!target || !target.closest) return false;
+    return !!(target.isContentEditable || target.closest('.gacc-overlay, input, textarea, select, [contenteditable="true"]'));
+  }
+
   window.addEventListener('keydown', e => {
+    if (isTextInputTarget(e.target)) return;
     if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     keys[e.code] = true;
@@ -3929,10 +3940,23 @@
   });
 
   /* ======================= экраны ======================= */
+  function syncOverlayA11y(){
+    for (const id of ['menu', 'over', 'paused']){
+      const el = $(id);
+      if (!el) continue;
+      const shown = el.classList.contains('show');
+      el.setAttribute('aria-hidden', shown ? 'false' : 'true');
+      if ('inert' in el) el.inert = !shown;
+      else if (shown) el.removeAttribute('inert');
+      else el.setAttribute('inert', '');
+    }
+  }
+
   function syncHudActions(){
     const pauseBtn = $('pauseBtn');
     if (pauseBtn) pauseBtn.disabled = !(state === 'play' || state === 'pause');
     document.body.classList.toggle('menu-open', state === 'menu');
+    syncOverlayA11y();
   }
 
   function syncBestLabels(){
@@ -4008,7 +4032,10 @@
     if (overTimer) clearTimeout(overTimer);
     overTimer = setTimeout(() => {
       overTimer = null;
-      if (state === 'over') $('over').classList.add('show');
+      if (state === 'over'){
+        $('over').classList.add('show');
+        syncOverlayA11y();
+      }
     }, 420);
   }
 
@@ -4016,9 +4043,9 @@
     if (state !== 'play') return;
     setGas(false); setBrake(false);
     state = 'pause';
-    syncHudActions();
     saveCheckpoint();
     $('paused').classList.add('show');
+    syncHudActions();
   }
   function resumeGame(){
     if (state !== 'pause') return;
@@ -4038,6 +4065,7 @@
     $('paused').classList.remove('show');
     $('over').classList.remove('show');
     $('menu').classList.add('show');
+    syncOverlayA11y();
     renderMenu();
     updateHud(0, true);
     draw();
@@ -4172,7 +4200,10 @@
     reset(){
       clearStoredCheckpoint();
       pendingCheckpoint = null;
+      hideAllOverlays();
       resetWorld(); runBanked = false; checkpointTimer = 0; state = 'play';
+      syncHudActions();
+      setGas(false); setBrake(false);
     },
     step(n){ const count = n === undefined ? 1 : Math.max(0, Math.floor(n)); for (let i=0;i<count;i++) physics(FD); },
     stepN(n){ for (let i=0;i<n;i++) physics(FD); },
