@@ -155,18 +155,90 @@ class HillClimbContractTests(unittest.TestCase):
         reaction_match = re.search(r"const ENGINE_REACTION\s*=\s*([\d.]+);", self.html)
         self.assertIsNotNone(reaction_match)
         self.assertLessEqual(float(reaction_match.group(1)), 0.25)
-        # Расход топлива задан именованными константами и заметно ощутимее.
-        gas_match = re.search(r"const FUEL_GAS_RATE\s*=\s*([\d.]+);", self.html)
-        idle_match = re.search(r"const FUEL_IDLE_RATE\s*=\s*([\d.]+);", self.html)
-        self.assertIsNotNone(gas_match)
-        self.assertIsNotNone(idle_match)
-        self.assertGreaterEqual(float(gas_match.group(1)), 4.5)
-        self.assertLessEqual(float(gas_match.group(1)), 8.0)
-        self.assertGreaterEqual(float(idle_match.group(1)), 0.4)
+        # Расход топлива задан именованными константами: 4-5 %/с под газом, ~3 %/с на холостом.
+        gas = self._const_number("FUEL_GAS_RATE")
+        idle = self._const_number("FUEL_IDLE_RATE")
+        self.assertGreaterEqual(gas, 4.0)
+        self.assertLessEqual(gas, 5.0)
+        self.assertGreaterEqual(idle, 2.5)
+        self.assertLessEqual(idle, 3.5)
         # Визуальные детали: спрайт колеса, стоп-сигналы и разметка дистанции.
         for marker in ("wheelSprite", "brakeLightOn", "drawDistanceMarkers"):
             self.assertIn(marker, self.html, marker)
         self.assertNotIn("в воздуха", self.html)
+
+    def _const_number(self, name: str, seen: set[str] | None = None) -> float:
+        seen = set(seen or ())
+        self.assertNotIn(name, seen)
+        seen.add(name)
+        match = re.search(rf"\bconst {re.escape(name)}\s*=\s*([^;]+);", self.html)
+        self.assertIsNotNone(match, name)
+        expr = match.group(1).strip()
+        expr = re.sub(
+            r"\b[A-Z][A-Z0-9_]*\b",
+            lambda m: "(" + str(self._const_number(m.group(0), seen)) + ")",
+            expr,
+        )
+        self.assertRegex(expr, r"^[\d\s.+\-*/()]+$", name)
+        return float(eval(expr, {"__builtins__": {}}, {}))
+
+    def test_fuel_drain_is_constant_pressure(self) -> None:
+        base = self._const_number("FUEL_BASE_RATE")
+        gas_extra = self._const_number("FUEL_GAS_EXTRA")
+        idle = self._const_number("FUEL_IDLE_RATE")
+        gas = self._const_number("FUEL_GAS_RATE")
+        self.assertGreater(base, 0.0)
+        self.assertGreaterEqual(idle, 2.5)
+        self.assertLessEqual(idle, 3.5)
+        self.assertAlmostEqual(idle, base, places=3)
+        self.assertGreaterEqual(gas, 4.0)
+        self.assertLessEqual(gas, 5.0)
+        self.assertGreater(gas, idle)
+        self.assertAlmostEqual(gas, base + gas_extra, places=3)
+        # Полного бака хватает примерно на 25-35 секунд и под газом, и накатом.
+        self.assertGreaterEqual(100.0 / gas, 24.0)
+        self.assertLessEqual(100.0 / gas, 35.0)
+        self.assertGreaterEqual(100.0 / idle, 25.0)
+        self.assertLessEqual(100.0 / idle, 35.0)
+        # Расход идёт всегда, умножается на сложность и канистры/предупреждение сохранены.
+        self.assertRegex(
+            self.html,
+            r"const burn\s*=\s*input\.gas\s*\?\s*FUEL_GAS_RATE\s*:\s*FUEL_IDLE_RATE;",
+        )
+        self.assertRegex(
+            self.html,
+            r"fuel\s*=\s*Math\.max\(0,\s*fuel\s*-\s*burn\s*\*\s*diff\.fuelDrainMul\s*\*\s*dt\);",
+        )
+        self.assertIn("fuel = Math.min(100, fuel + CAN_REFILL);", self.html)
+        self.assertIn("fuel < 20", self.html)
+
+    def test_hud_shows_distance_to_next_canister(self) -> None:
+        fuel_block = re.search(
+            r'<div id="fuelWrap">.*?<div id="speedo">', self.html, re.S
+        )
+        self.assertIsNotNone(fuel_block)
+        self.assertIn('id="canDist"', fuel_block.group(0))
+        self.assertIn("function nextCanDistanceM()", self.html)
+        fn = re.search(r"function nextCanDistanceM\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(fn)
+        body = fn.group(1)
+        self.assertIn("c.got", body)
+        self.assertIn("c.x", body)
+        self.assertIn("car.x", body)
+        self.assertIn("nextCanX", body)
+        self.assertIn("PX_PER_M", body)
+        self.assertRegex(self.html, r"canDist\s*:\s*\$\('canDist'\)")
+        self.assertGreaterEqual(self.html.count("nextCanDistanceM()"), 2)
+        self.assertIn("hudCache.canDist", self.html)
+        self.assertIn("до канистры", self.html)
+        self.assertRegex(self.html, r"\.canDist\s*\{[^}]*white-space:nowrap")
+
+    def test_readme_documents_fuel_pressure_and_can_hint(self) -> None:
+        text = self.readme.lower()
+        self.assertRegex(text, r"4\s*[–-]\s*5\s*%/с")
+        self.assertRegex(text, r"3\s*%/с")
+        self.assertRegex(text, r"25\s*[–-]\s*35")
+        self.assertIn("до канистры", text)
 
     def test_account_widget_has_no_backdrop_filter_blur(self) -> None:
         account_js = ACCOUNT_JS_PATH.read_text(encoding="utf-8")

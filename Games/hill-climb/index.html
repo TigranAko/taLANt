@@ -63,6 +63,9 @@
     border:1px solid var(--edge);
     box-shadow:0 4px 14px rgba(0,0,0,.24)}
   .fuelIco{font-size:16px;filter:saturate(1.2)}
+  .fuelBody{display:flex;flex-direction:column;gap:3px;min-width:0}
+  .canDist{font-size:10px;font-weight:800;letter-spacing:.2px;line-height:1;
+    color:#ffd9a6;white-space:nowrap;font-variant-numeric:tabular-nums}
   .fuelTrack{width:clamp(90px,14vw,150px);height:10px;border-radius:99px;
     background:rgba(255,255,255,.14);overflow:hidden;box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
   .fuelFill{height:100%;width:100%;border-radius:99px;
@@ -308,6 +311,7 @@
     .icon-btn{width:44px;height:44px;font-size:14px}
     .coin{width:13px;height:13px}
     #fuelWrap{left:calc(12px + env(safe-area-inset-left));bottom:calc(112px + env(safe-area-inset-bottom));padding:6px 11px 6px 8px}
+    .canDist{font-size:9.5px}
     #speedo{right:calc(12px + env(safe-area-inset-right));bottom:calc(112px + env(safe-area-inset-bottom));min-width:88px;padding:6px 11px 7px}
     #speedo #speedVal{font-size:20px}
     .fuelTrack{width:82px;height:9px}
@@ -476,7 +480,7 @@
   <button type="button" class="icon-btn" id="pauseBtn" title="Пауза" aria-label="Пауза" disabled>❚❚</button>
 </div>
 
-<div id="fuelWrap"><span class="fuelIco">⛽</span><div class="fuelTrack"><div class="fuelFill" id="fuelFill"></div></div></div>
+<div id="fuelWrap"><span class="fuelIco">⛽</span><div class="fuelBody"><div class="fuelTrack"><div class="fuelFill" id="fuelFill"></div></div><span class="canDist" id="canDist">до канистры —</span></div></div>
 <div id="speedo"><span id="speedVal">0</span><span class="kmh">КМ/Ч</span><i class="speedTrack"><b id="speedFill"></b></i></div>
 <div id="airHint" role="status" aria-live="polite"><span class="ah-ico">✈</span><span id="airHintText">В полёте: газ — нос вверх, тормоз — нос вниз</span></div>
 
@@ -632,8 +636,10 @@
   const BRAKE_TORQUE  = 42000;
   const MU            = 1.18;    // базовый коэффициент сцепления
   const AIR_TORQUE    = 4.6;     // управление наклоном в полёте (рад/с²)
-  const FUEL_GAS_RATE = 5.2;     // % бака в секунду под газом
-  const FUEL_IDLE_RATE = 0.8;    // % бака в секунду на холостом ходу
+  const FUEL_BASE_RATE = 3.0;    // % бака в секунду — постоянный расход в заезде (накат/холостой ход)
+  const FUEL_GAS_EXTRA = 1.0;    // % бака в секунду — добавка под газом
+  const FUEL_IDLE_RATE = FUEL_BASE_RATE;
+  const FUEL_GAS_RATE = FUEL_BASE_RATE + FUEL_GAS_EXTRA; // 4.0 %/с под газом
   const PX_PER_M  = 40;
   const MAX_LEVEL = 5;
   const RUN_KEY = 'hcr_run';
@@ -1110,6 +1116,19 @@
       // подчистить то, что осталось позади
       for (let i=coins.length-1;i>=0;i--) if (coins[i].x < car.x-900) coins.splice(i,1);
     }
+  }
+
+  /* расстояние в метрах до ближайшей ещё не собранной канистры впереди;
+     если она ещё не сгенерирована, берём запланированную nextCanX */
+  function nextCanDistanceM(){
+    let targetX = Infinity;
+    for (const c of cans){
+      if (c.got) continue;
+      if (c.x >= car.x - 20 && c.x < targetX) targetX = c.x;
+    }
+    if (!isFinite(targetX) && nextCanX >= car.x - 20) targetX = nextCanX;
+    if (!isFinite(targetX)) return null;
+    return Math.max(0, Math.round((targetX - car.x)/PX_PER_M));
   }
 
   /* ======================= ввод ======================= */
@@ -3280,7 +3299,8 @@
   function updateGame(dt){
     if (state === 'play'){
       const diff = difficultyInfoAt(car.x);
-      fuel = Math.max(0, fuel - (input.gas ? FUEL_GAS_RATE : FUEL_IDLE_RATE)*diff.fuelDrainMul*dt);
+      const burn = input.gas ? FUEL_GAS_RATE : FUEL_IDLE_RATE;
+      fuel = Math.max(0, fuel - burn * diff.fuelDrainMul * dt);
       if (fuel > 0 && fuel < 20 && time - lowFuelAt > 1.7){
         lowFuelAt = time;
         beep(840, 0.055, 'square', 0.04);
@@ -3319,11 +3339,12 @@
 
   const ui = {
     dist: $('dist'), coins: $('coins'), best: $('best'),
-    fuelFill: $('fuelFill'), speedVal: $('speedVal'), speedFill: $('speedFill'),
+    fuelFill: $('fuelFill'), canDist: $('canDist'),
+    speedVal: $('speedVal'), speedFill: $('speedFill'),
     airHint: $('airHint'), airHintText: $('airHintText'), continueBtn: $('continueBtn')
   };
   const hudCache = {
-    dist:-1, coins:-1, best:-1, fuel:-1, low:null, speed:-1, speedPct:-1,
+    dist:-1, coins:-1, best:-1, fuel:-1, low:null, canDist:-2, speed:-1, speedPct:-1,
     air:null, up:null, down:null, airText:'', timer:1
   };
   function updateHud(dt, force){
@@ -3345,6 +3366,11 @@
     }
     const low = f < 22;
     if (low !== hudCache.low){ ui.fuelFill.classList.toggle('low', low); hudCache.low = low; }
+    const canDist = nextCanDistanceM();
+    if (canDist !== hudCache.canDist){
+      ui.canDist.textContent = canDist === null ? 'до канистры —' : 'до канистры ' + canDist + ' м';
+      hudCache.canDist = canDist;
+    }
     const kmhExact = Math.abs(car.vx)*3.6/PX_PER_M;
     const spd = Math.round(kmhExact);
     if (spd !== hudCache.speed){ ui.speedVal.textContent = spd; hudCache.speed = spd; }
@@ -3938,7 +3964,7 @@
     update(dt){ updateGame(dt); updateDriver(dt); updateTracks(dt); updateParticles(dt); updateCamera(dt); updateHud(0, true); },
     draw(){ draw(); },
     selectMap, selectCar, buyUpgrade, getUpgrades, resetProgress,
-    ensureSpawns, collect, surfaceAt,
+    ensureSpawns, collect, surfaceAt, nextCanDistanceM,
     terrainY, rawHill, coinValueAt, coinTierAt
   };
 
