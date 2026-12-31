@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GAME_DIR = ROOT / "Games" / "hill-climb"
 HTML_PATH = GAME_DIR / "index.html"
 README_PATH = GAME_DIR / "README.md"
+ACCOUNT_JS_PATH = ROOT / "Games" / "static" / "account.js"
 
 NEW_TITLE = "Горный заезд"
 OLD_TITLE_MARKERS = ("hill climb racing", "hill climb")
@@ -136,6 +137,102 @@ class HillClimbContractTests(unittest.TestCase):
             "surfaceAt",
         ):
             self.assertIn(marker, self.html, marker)
+
+    def test_gameplay_polish_contracts(self) -> None:
+        # Тяжёлые blur-фильтры над анимированным canvas снижают FPS на телефонах.
+        self.assertNotIn("backdrop-filter", self.html)
+        # Физика не должна уходить в slow-motion на низком FPS.
+        fd_match = re.search(r"const FD = 1/(\d+);", self.html)
+        self.assertIsNotNone(fd_match)
+        self.assertLessEqual(int(fd_match.group(1)), 240)
+        steps_match = re.search(r"while \(acc >= FD && steps < (\d+)\)", self.html)
+        self.assertIsNotNone(steps_match)
+        self.assertGreaterEqual(int(steps_match.group(1)), 20)
+        # Управление в воздухе и реактивный момент двигателя должны быть мягче.
+        air_match = re.search(r"const AIR_TORQUE\s*=\s*([\d.]+);", self.html)
+        self.assertIsNotNone(air_match)
+        self.assertLessEqual(float(air_match.group(1)), 5.5)
+        reaction_match = re.search(r"const ENGINE_REACTION\s*=\s*([\d.]+);", self.html)
+        self.assertIsNotNone(reaction_match)
+        self.assertLessEqual(float(reaction_match.group(1)), 0.25)
+        # Расход топлива задан именованными константами и заметно ощутимее.
+        gas_match = re.search(r"const FUEL_GAS_RATE\s*=\s*([\d.]+);", self.html)
+        idle_match = re.search(r"const FUEL_IDLE_RATE\s*=\s*([\d.]+);", self.html)
+        self.assertIsNotNone(gas_match)
+        self.assertIsNotNone(idle_match)
+        self.assertGreaterEqual(float(gas_match.group(1)), 4.5)
+        self.assertLessEqual(float(gas_match.group(1)), 8.0)
+        self.assertGreaterEqual(float(idle_match.group(1)), 0.4)
+        # Визуальные детали: спрайт колеса, стоп-сигналы и разметка дистанции.
+        for marker in ("wheelSprite", "brakeLightOn", "drawDistanceMarkers"):
+            self.assertIn(marker, self.html, marker)
+        self.assertNotIn("в воздуха", self.html)
+
+    def test_account_widget_has_no_backdrop_filter_blur(self) -> None:
+        account_js = ACCOUNT_JS_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("backdrop-filter", account_js)
+        self.assertNotRegex(account_js, r"blur\(\s*[1-9]")
+
+    def test_continue_button_shows_checkpoint_map_car_and_plural(self) -> None:
+        self.assertIn("function plural(n, one, few, many)", self.html)
+        match = re.search(r"function updateContinueBtn\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(match)
+        block = match.group(1)
+        self.assertIn("Продолжить:", block)
+        self.assertIn("pendingCheckpoint.map", block)
+        self.assertIn("pendingCheckpoint.car", block)
+        self.assertIn("plural(", block)
+        self.assertNotIn(" + ' монет'", block)
+
+    def test_gas_hold_from_menu_or_over_starts_and_accelerates(self) -> None:
+        self.assertRegex(
+            self.html,
+            r"if \(isGasKey\(e\.code\)\)\{\s*"
+            r"if \(state === 'menu' \|\| state === 'over'\) startGame\(\);\s*"
+            r"unlockAudio\(\);\s*"
+            r"setGas\(true\);\s*return;",
+        )
+        self.assertRegex(
+            self.html,
+            r"bindPedal\(\$\('gasBtn'\),\s*\(\) => \{[^}]*startGame\(\);[^}]*setGas\(true\);",
+        )
+
+    def test_air_hint_waits_for_first_landing_and_short_air_delay(self) -> None:
+        self.assertIn("let groundedOnce = false;", self.html)
+        self.assertIn("let airEpisode = 0;", self.html)
+        self.assertRegex(self.html, r"groundedOnce = false;\s*\n\s*airEpisode = 0;")
+        self.assertRegex(
+            self.html,
+            r"const airborne = state === 'play' && groundedOnce && "
+            r"airEpisode > [0-9.]+ && !wheels\[0\]\.grounded && !wheels\[1\]\.grounded;",
+        )
+
+    def test_distance_markers_compensate_camera_zoom(self) -> None:
+        start = self.html.index("function drawDistanceMarkers")
+        end = self.html.index("function drawWheel", start)
+        block = self.html[start:end]
+        self.assertIn("camera.zoom", block)
+        self.assertRegex(block, r"scale\(\s*(?:1\s*/\s*Math\.max\([^)]*camera\.zoom|invZoom|inv)")
+        self.assertIn("const w = 38, h = 16", block)
+        self.assertIn("bold 10px", block)
+        self.assertIn("fillRect(-1.7, -28, 3.4, 28)", block)
+
+    def test_russian_pluralization_and_upgrade_wording(self) -> None:
+        self.assertIn("function plural(n, one, few, many)", self.html)
+        self.assertRegex(self.html, r"plural\(MAPS\.length,\s*'карта',\s*'карты',\s*'карт'\)")
+        self.assertRegex(self.html, r"plural\(CARS\.length,\s*'машина',\s*'машины',\s*'машин'\)")
+        self.assertIn("'Улучшение „' + b.name + '“ до уровня '", self.html)
+        self.assertNotIn("b.name + ' улучшен до уровня '", self.html)
+        self.assertNotRegex(self.html, r"\+ ' монет")
+        self.assertNotIn("'Купить ' + b.name", self.html)
+        self.assertIn("'Купить улучшение „' + b.name + '“ за '", self.html)
+
+    def test_muted_setting_is_synced_with_account(self) -> None:
+        sync_match = re.search(
+            r"registerGameSync\('hill-climb',\s*\[(.*?)\]\)", self.html, re.S
+        )
+        self.assertIsNotNone(sync_match)
+        self.assertIn("hcr_muted", sync_match.group(1))
 
     def test_portal_metadata_uses_original_name(self) -> None:
         server = (ROOT / "Games" / "server.py").read_text(encoding="utf-8")
