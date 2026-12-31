@@ -393,6 +393,7 @@
   }
   /* невысокие окна (телефон в ландшафте): две колонки и один внутренний скролл */
   @media (max-height:520px){
+    #fuelWrap{top:calc(56px + env(safe-area-inset-top));bottom:auto}
     .overlay{padding:calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
       calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));align-items:center}
     #menu{overflow:hidden}
@@ -506,7 +507,7 @@
 
     <div class="menu-panels">
       <section class="menu-panel" id="panelMap" role="tabpanel" aria-label="Выбор карты">
-        <div class="panel-head"><span>ВЫБОР КАРТЫ</span><span class="panel-sub" id="mapCount">3 карты</span></div>
+        <div class="panel-head"><span>ВЫБОР КАРТЫ</span><span class="panel-sub" id="mapCount">4 карты</span></div>
         <div class="pick-list" id="mapList"></div>
         <div class="map-facts" id="mapFacts"></div>
         <div class="panel-note" id="mapNote"></div>
@@ -727,6 +728,33 @@
         soilFleck:'rgba(232,246,255,.22)', soilLine:'rgba(64,92,116,.24)',
         haze:'rgba(226,244,255,.18)', snowCap:true
       }
+    },
+    {
+      id:'crater', name:'Кратер', icon:'🌑', coinBonus:0, gravity:0.38,
+      surface:'regolith', grip:1.22, roll:0.010,
+      short:'Низкая гравитация, кратеры и звёздное небо',
+      note:'Сила тяжести здесь 0,38 от обычной: прыжки долгие, полёт плавный, а приземляться лучше на колёса. Кратеры чередуются с широкими волнами.',
+      hills:[[150,0.00115,0.45],[78,0.00235,2.10],[26,0.00480,4.35],[7,0.01100,1.20]],
+      craters:{period:1650, depth:82, width:360},
+      grow:0.15,
+      facts:[['Рельеф','Кратеры и волны'],['Гравитация','0,38 g'],['Длина','Бесконечная']],
+      theme:{
+        sky:['#040714','#0a1230','#161f4a','#222b57'],
+        sunCore:'#e6ecff', sunGlow:'rgba(205,220,255,.55)',
+        sunGlowMid:'rgba(150,175,255,.18)', sunGlowFade:'rgba(150,175,255,0)',
+        ridges:[
+          {par:0.10, base:0.58, amp:0.26, top:'#3a4478', bottom:'#1b2145', phase:0.8, jag:1.2},
+          {par:0.17, base:0.62, amp:0.20, top:'#2b3464', bottom:'#161b3a', phase:2.7, jag:1.0},
+          {par:0.28, base:0.66, amp:0.14, top:'#20284f', bottom:'#111530', phase:4.6, jag:0.9}
+        ],
+        ground:['#b6b0cf','#8e88a8','#5d5878','#403c58','#232038'],
+        edgeDark:'rgba(32,30,54,.7)', edgeLight:'#d8d2f2',
+        rock:'rgba(58,54,82,.65)', grass:'rgba(110,104,140,.5)', tree:'rock',
+        surface:'regolith', weather:'space', dust:'196,190,220',
+        soilFleck:'rgba(226,222,248,.16)', soilLine:'rgba(30,26,52,.34)',
+        haze:'rgba(120,140,230,.10)', snowCap:false,
+        stars:true, clouds:false
+      }
     }
   ];
 
@@ -890,6 +918,16 @@
   function rawHill(x){
     let y = 0;
     for (const h of activeMap.hills) y += h[0]*Math.sin(x * h[1] + h[2]);
+    if (activeMap.craters){
+      const cr = activeMap.craters;
+      const cell = Math.floor(x/cr.period);
+      const center = (cell + 0.5 + (hash(cell*7.31)-0.5)*0.28)*cr.period;
+      const d = (x - center)/cr.width;
+      if (Math.abs(d) < 1){
+        const k = 1 - d*d;
+        y -= cr.depth*k*k;
+      }
+    }
     return y;
   }
   /* прогрессивная сложность: расход топлива и амплитуда рельефа растут с дистанцией */
@@ -1463,9 +1501,10 @@
       else if (brake && !gas) car.av += tune.airTorque*dt;
     }
 
-    /* --- гравитация --- */
-    car.vy += GRAV*dt;
-    for (const w of wheels) w.vy += GRAV*dt;
+    /* --- гравитация: множитель карты действует на кузов и колёса --- */
+    const g = GRAV*(activeMap.gravity || 1);
+    car.vy += g*dt;
+    for (const w of wheels) w.vy += g*dt;
 
     const cosA = Math.cos(car.a), sinA = Math.sin(car.a);
     const dX = -sinA, dY = cosA;   // локальное "вниз" кузова
@@ -1741,19 +1780,21 @@
   function updateCamera(dt){
     const speedNorm = clamp(Math.abs(car.vx)/1700, 0, 1);
     const air = !wheels[0].grounded && !wheels[1].grounded;
+    // сильное упреждение вперёд: машина держится левее центра, впереди видно больше трассы
+    const maxLook = Math.min(360, vw*0.20) / Math.max(0.65, camera.zoom);
     const lookTarget = clamp(car.vx*0.25 + Math.sign(car.vx)*46*speedNorm,
-      -100, Math.min(220, vw*0.17));
+      -100, maxLook);
     camera.look = lerp(camera.look, lookTarget, 1 - Math.exp(-3.2*dt));
-    const tx = car.x + camera.look;
+    const kx = 6.2, ky = 4.8;
+    // Компенсация отставания сглаживания на скорости, чтобы упреждение не съедалось.
+    const tx = car.x + camera.look + car.vx/kx;
     const leadY = clamp(car.vy*0.055, -38, 46) + (air ? clamp(-car.av*20, -24, 24) : 0);
     camera.lookY = lerp(camera.lookY, clamp(leadY, -48, 48), 1 - Math.exp(-4*dt));
-    const ty = car.y - 18 + camera.lookY;
-    const kx = 1 - Math.exp(-6.2*dt);
-    const ky = 1 - Math.exp(-4.8*dt);
-    camera.x = lerp(camera.x, tx, kx);
-    camera.y = lerp(camera.y, ty, ky);
+    const ty = car.y - 18 + camera.lookY + car.vy/ky;
+    camera.x = lerp(camera.x, tx, 1 - Math.exp(-kx*dt));
+    camera.y = lerp(camera.y, ty, 1 - Math.exp(-ky*dt));
     const fit = clamp(Math.min(vw/980, vh/580), 0.72, 1.4);
-    const targetZoom = fit * (1 - 0.07*speedNorm - (air ? 0.025 : 0));
+    const targetZoom = fit * (1 - 0.03*speedNorm - (air ? 0.025 : 0));
     camera.zoom = lerp(camera.zoom, targetZoom, 1 - Math.exp(-3.2*dt));
   }
 
@@ -1780,6 +1821,32 @@
     g.addColorStop(1,   th.sky[3]);
     c.fillStyle = g;
     c.fillRect(0,0,vw,vh);
+
+    if (th.stars){
+      // процедурное звёздное небо: туманность, звёзды и редкие крестики-блики
+      const neb = c.createRadialGradient(vw*0.24, vh*0.30, 8, vw*0.24, vh*0.30, Math.max(vw,vh)*0.46);
+      neb.addColorStop(0, 'rgba(92,116,224,.18)');
+      neb.addColorStop(0.5, 'rgba(70,82,176,.07)');
+      neb.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = neb;
+      c.fillRect(0,0,vw,vh);
+      for (let i=0;i<180;i++){
+        const x = hash(i*3.17+1.3)*vw;
+        const y = hash(i*5.71+2.9)*vh*0.74;
+        const r = 0.45 + hash(i*7.13)*1.35;
+        const a = 0.22 + hash(i*2.41)*0.72;
+        c.fillStyle = 'rgba(220,230,255,' + a.toFixed(3) + ')';
+        c.beginPath(); c.arc(x, y, r, 0, Math.PI*2); c.fill();
+        if (i % 29 === 0){
+          c.strokeStyle = 'rgba(200,220,255,' + (a*0.45).toFixed(3) + ')';
+          c.lineWidth = 0.8;
+          c.beginPath();
+          c.moveTo(x-r*3.6, y); c.lineTo(x+r*3.6, y);
+          c.moveTo(x, y-r*3.6); c.lineTo(x, y+r*3.6);
+          c.stroke();
+        }
+      }
+    }
 
     const sx = vw*0.79, sy = vh*0.16;
     const sg = c.createRadialGradient(sx,sy,6,sx,sy,Math.max(vw,vh)*0.46);
@@ -1867,6 +1934,8 @@
   }
 
   function drawClouds(){
+    const th = activeMap.theme;
+    if (th.clouds === false) return;
     const t = time*0.8;
     const scaleBase = Math.max(0.6, Math.min(vw,vh)/760);
     const wrapW = vw*1.35;
@@ -1959,7 +2028,8 @@
     if (!c){ gfx.forestTile = null; return null; }
     c.scale(S,S);
     const silhouette = activeMap.id === 'dunes' ? 'rgba(96,78,48,.34)'
-      : (activeMap.id === 'alps' ? 'rgba(54,88,98,.36)' : 'rgba(44,88,78,.35)');
+      : activeMap.id === 'alps' ? 'rgba(54,88,98,.36)'
+      : activeMap.id === 'crater' ? 'rgba(52,58,104,.44)' : 'rgba(44,88,78,.35)';
     c.fillStyle = silhouette;
     c.strokeStyle = silhouette;
     c.lineCap = 'round';
@@ -1975,6 +2045,15 @@
         c.lineWidth = 2.8*scale;
         c.beginPath(); c.moveTo(x, y-14*scale); c.lineTo(x-9*scale, y-18*scale); c.lineTo(x-9*scale, y-26*scale); c.stroke();
         c.beginPath(); c.moveTo(x, y-20*scale); c.lineTo(x+8*scale, y-24*scale); c.lineTo(x+8*scale, y-31*scale); c.stroke();
+      } else if (th.tree === 'rock'){
+        const h = (20 + hash(i*4.3)*26) * scale;
+        c.beginPath();
+        c.moveTo(x-10*scale, y);
+        c.lineTo(x-4*scale, y-h*0.7);
+        c.lineTo(x+1*scale, y-h);
+        c.lineTo(x+7*scale, y-h*0.55);
+        c.lineTo(x+12*scale, y);
+        c.closePath(); c.fill();
       } else {
         const tiers = th.tree === 'snow' ? 4 : 3;
         const h = (th.tree === 'snow' ? 30 : 34) * scale;
@@ -2071,6 +2150,34 @@
       }
       ctx.fillStyle = '#fff';
       ctx.beginPath(); ctx.moveTo(-5,-86); ctx.lineTo(5,-86); ctx.lineTo(0,-93); ctx.closePath(); ctx.fill();
+    } else if (kind === 'rock'){
+      // лунные валуны и кристаллические шпили
+      const hh = 20 + h*26;
+      ctx.fillStyle = '#413d5c';
+      ctx.strokeStyle = 'rgba(24,22,40,.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-16, 3);
+      ctx.lineTo(-11, -hh*0.55);
+      ctx.lineTo(-2, -hh);
+      ctx.lineTo(11, -hh*0.62);
+      ctx.lineTo(17, 3);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(198,192,230,.38)';
+      ctx.beginPath();
+      ctx.moveTo(-11, -hh*0.55);
+      ctx.lineTo(-2, -hh);
+      ctx.lineTo(3, -hh*0.58);
+      ctx.lineTo(-5, -hh*0.30);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(20,18,34,.34)';
+      ctx.beginPath(); ctx.ellipse(-4, -hh*0.15, 3.4, 2.2, 0, 0, Math.PI*2); ctx.fill();
+      if (h > 0.66){
+        ctx.fillStyle = 'rgba(150,205,255,.65)';
+        ctx.beginPath(); ctx.arc(6, -hh*0.5, 2.2, 0, Math.PI*2); ctx.fill();
+      }
     } else if (h > 0.72){
       // цветущее абрикосовое деревце
       ctx.strokeStyle = '#694629';
@@ -2127,7 +2234,7 @@
     pc.width = 96; pc.height = 96;
     const p = pc.getContext('2d');
     if (!p) return null;
-    let seed = key === 'sand' ? 11 : (key === 'snow' ? 23 : 37);
+    let seed = key === 'sand' ? 11 : (key === 'snow' ? 23 : (key === 'regolith' ? 41 : 37));
     const rnd = () => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return seed / 4294967296;
@@ -2274,6 +2381,16 @@
           ctx.moveTo(x, y+2); ctx.quadraticCurveTo(x+1, y-5, x+sway*0.5, y-11);
           ctx.moveTo(x+5, y+2); ctx.quadraticCurveTo(x+4, y-4, x+8, y-7);
           ctx.stroke();
+        }
+      } else if (surface === 'regolith'){
+        if (h < 0.30){
+          ctx.fillStyle = th.rock;
+          ctx.beginPath(); ctx.ellipse(x, y+2, 3.5+h*5.5, 2.2+h*2.4, 0, 0, Math.PI*2); ctx.fill();
+          ctx.fillStyle = 'rgba(226,220,250,.22)';
+          ctx.beginPath(); ctx.ellipse(x-1.2, y+0.8, 2+h*2, 1+h*0.8, 0, 0, Math.PI*2); ctx.fill();
+        } else if (h > 0.82){
+          ctx.fillStyle = 'rgba(150,205,255,.55)';
+          ctx.beginPath(); ctx.arc(x, y+1, 1.2+h2*1.2, 0, Math.PI*2); ctx.fill();
         }
       } else {
         if (h < 0.22){
@@ -2954,7 +3071,9 @@
   function drawTracks(){
     if (!tracks.length) return;
     const surface = surfaceAt(car.x);
-    const rgb = surface === 'snow' ? '92,124,148' : (surface === 'sand' ? '112,78,42' : '46,34,22');
+    const rgb = surface === 'snow' ? '92,124,148'
+      : surface === 'sand' ? '112,78,42'
+      : surface === 'regolith' ? '150,146,176' : '46,34,22';
     const BUCKETS = 6;
     const groups = [[],[],[],[],[],[]];
     for (const t of tracks){
@@ -3049,6 +3168,27 @@
           ctx.stroke();
         }
       }
+    } else if (surface === 'regolith'){
+      ctx.fillStyle = '#161530';
+      for (let i=0;i<10;i++){
+        const raw = i*spacing - off;
+        const x = ((raw % span) + span) % span - 110;
+        const h = 18 + hash(i*3.7)*34;
+        ctx.beginPath();
+        ctx.moveTo(x-48, base);
+        ctx.lineTo(x-20, base-h*0.55);
+        ctx.lineTo(x+4, base-h);
+        ctx.lineTo(x+26, base-h*0.42);
+        ctx.lineTo(x+50, base);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(170,195,255,.45)';
+      for (let i=0;i<7;i++){
+        const raw = i*spacing*1.37 - off*1.1 + 20;
+        const x = ((raw % span) + span) % span - 110;
+        const h = 12 + hash(i*5.1)*20;
+        ctx.beginPath(); ctx.arc(x, base-h-2, 1.6+hash(i*2.3)*1.4, 0, Math.PI*2); ctx.fill();
+      }
     } else {
       ctx.fillStyle = '#204b38';
       ctx.strokeStyle = '#245640';
@@ -3093,6 +3233,24 @@
         ctx.moveTo(x, y);
         ctx.quadraticCurveTo(x+len*0.5, y - 7 - hash(i)*8, x+len, y + 2);
         ctx.stroke();
+      }
+    } else if (type === 'space'){
+      for (let i=0;i<34;i++){
+        const sp = 0.25 + hash(i*1.9)*0.6;
+        const x = ((hash(i*2.3)*vw - camera.x*0.035 + time*(6+sp*14)) % vw + vw) % vw;
+        const y = ((hash(i*4.1)*vh + time*(10+sp*20)) % (vh + 30)) - 15;
+        const r = 0.6 + hash(i*5.7)*1.4;
+        ctx.fillStyle = 'rgba(205,215,255,' + (0.10 + hash(i*3.1)*0.24).toFixed(3) + ')';
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2); ctx.fill();
+      }
+      for (let i=0;i<3;i++){
+        const t = (time*0.11 + i*0.37) % 1;
+        const x = vw*(0.15 + i*0.3) + t*vw*0.22;
+        const y = vh*(0.10 + i*0.09) + t*vh*0.12;
+        const a = Math.sin(t*Math.PI);
+        ctx.strokeStyle = 'rgba(190,215,255,' + (a*0.35).toFixed(3) + ')';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x-22, y-8); ctx.stroke();
       }
     } else {
       for (let i=0;i<18;i++){
@@ -3178,10 +3336,10 @@
       pushParticle({
         x, y,
         vx: -w.vx*0.16 + rand(-52,26),
-        vy: rand(-115,-26) * (surface === 'snow' ? 0.62 : 1),
+        vy: rand(-115,-26) * (surface === 'snow' ? 0.62 : (surface === 'regolith' ? 0.45 : 1)),
         life: rand(0.45,0.82), max: 0.82,
         r: rand(2.4,6.8) * (0.8 + strength*0.4),
-        color: col, g: surface === 'snow' ? 80 : 205, kind:'dust'
+        color: col, g: surface === 'snow' ? 80 : (surface === 'regolith' ? 55 : 205), kind:'dust'
       });
     }
   }
@@ -3196,10 +3354,10 @@
       pushParticle({
         x: w.x + rand(-14,14), y: gy,
         vx: -w.vx*0.12 + rand(-125,125),
-        vy: rand(-125,-20) * (surface === 'snow' ? 0.55 : 1),
+        vy: rand(-125,-20) * (surface === 'snow' ? 0.55 : (surface === 'regolith' ? 0.4 : 1)),
         life: rand(0.45,0.85), max: 0.85,
         r: rand(2.5,6.5), color: col,
-        g: surface === 'snow' ? 70 : 210, kind:'dust'
+        g: surface === 'snow' ? 70 : (surface === 'regolith' ? 50 : 210), kind:'dust'
       });
     }
   }

@@ -243,6 +243,63 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertRegex(text, r"25\s*[–-]\s*35")
         self.assertIn("до канистры", text)
 
+    def test_crater_map_is_low_gravity_with_own_theme_and_terrain(self) -> None:
+        self.assertIn("id:'crater'", self.html)
+        self.assertIn("name:'Кратер'", self.html)
+        self.assertIn("gravity:0.38", self.html)
+        self.assertIn("surface:'regolith'", self.html)
+        self.assertIn("stars:true", self.html)
+        # Множитель гравитации применяется к кузову и обоим колёсам в physics.
+        start = self.html.index("function physics(dt)")
+        end = self.html.index("/* ======================= столкновения", start)
+        block = self.html[start:end]
+        self.assertRegex(
+            block, r"const g\s*=\s*GRAV\s*\*\s*\(activeMap\.gravity\s*\|\|\s*1\)"
+        )
+        self.assertIn("car.vy += g*dt;", block)
+        self.assertIn("for (const w of wheels) w.vy += g*dt;", block)
+        self.assertNotIn("car.vy += GRAV*dt", block)
+        self.assertNotIn("w.vy += GRAV*dt", block)
+        # Собственный процедурный рельеф с кратерами.
+        raw_start = self.html.index("function rawHill(x)")
+        raw_end = self.html.index("function terrainY(x)", raw_start)
+        self.assertIn("activeMap.craters", self.html[raw_start:raw_end])
+
+    def test_crater_visuals_are_drawn_in_code(self) -> None:
+        sky_start = self.html.index("function buildSkyCanvas(th)")
+        sky_end = self.html.index("function drawSky()", sky_start)
+        self.assertIn("th.stars", self.html[sky_start:sky_end])
+        self.assertIn("th.clouds === false", self.html)
+        tree_start = self.html.index("function drawTree(x, y, s, h)")
+        tree_end = self.html.index("function soilPattern", tree_start)
+        self.assertIn("kind === 'rock'", self.html[tree_start:tree_end])
+        weather_start = self.html.index("function drawWeather()")
+        weather_end = self.html.index("function drawSpeedStreaks()", weather_start)
+        self.assertIn("type === 'space'", self.html[weather_start:weather_end])
+        self.assertIn("surface === 'regolith'", self.html)
+
+    def test_camera_leads_ahead_without_speed_zoom_pump(self) -> None:
+        start = self.html.index("function updateCamera(dt)")
+        end = self.html.index("рисование: небо", start)
+        block = self.html[start:end]
+        self.assertRegex(
+            block,
+            r"Math\.min\(360,\s*vw\*0\.20\)\s*/\s*Math\.max\(0\.65,\s*camera\.zoom\)",
+        )
+        self.assertRegex(block, r"1 - 0\.03\*speedNorm")
+        self.assertNotIn("0.07*speedNorm", block)
+        self.assertIn("camera.lookY", block)
+        # Компенсация отставания сглаживания: на скорости камера не съезжает назад.
+        self.assertRegex(block, r"car\.x \+ camera\.look \+ car\.vx/kx")
+
+    def test_readme_documents_crater_and_camera(self) -> None:
+        text = self.readme
+        self.assertIn("четыре карты", text.lower())
+        self.assertIn("Кратер", text)
+        self.assertIn("0,38", text)
+        self.assertIn("гравитац", text.lower())
+        self.assertIn("камер", text.lower())
+
     def test_account_widget_has_no_backdrop_filter_blur(self) -> None:
         account_js = ACCOUNT_JS_PATH.read_text(encoding="utf-8")
         self.assertNotIn("backdrop-filter", account_js)
@@ -357,6 +414,13 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertRegex(low, r"#over \.stats\{[^}]*grid-template-columns:repeat\(4,1fr\)")
         self.assertRegex(low, r"#over \.card\{[^}]*max-height:calc\(100dvh - 16px")
         self.assertRegex(low, r"#paused \.card\{[^}]*max-height:calc\(100dvh - 16px")
+
+    def test_short_landscape_fuel_hud_does_not_cover_car(self) -> None:
+        # В ландшафте машина держится слева у земли, поэтому топливо уводим
+        # в верхний левый угол, чтобы HUD не перекрывал кузов и трассу.
+        low = self._css_block(self.html, "@media (max-height:520px){")
+        self.assertRegex(low, r"#fuelWrap\{[^}]*top:calc\(56px \+ env\(safe-area-inset-top\)\)")
+        self.assertRegex(low, r"#fuelWrap\{[^}]*bottom:auto")
 
     def test_wide_short_menu_uses_two_columns(self) -> None:
         block = self._css_block(
