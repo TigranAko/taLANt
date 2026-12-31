@@ -297,6 +297,75 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn(".menu-tagline,.menu-hint{display:none}", block)
         self.assertIn("max-height:calc(100dvh - 16px)", block)
 
+    def test_pedals_are_reachable_through_overlay_background(self) -> None:
+        overlay_show = re.search(r"\.overlay\.show\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(overlay_show)
+        self.assertIn("pointer-events:none", overlay_show.group(1))
+        card = re.search(r"\.overlay\.show\s*>\s*\.card\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(card)
+        self.assertIn("pointer-events:auto", card.group(1))
+
+    def test_game_hotkeys_ignore_account_modal_and_text_inputs(self) -> None:
+        self.assertIn("function isTextInputTarget(target)", self.html)
+        start = self.html.index("function isTextInputTarget(target)")
+        end = self.html.index("\n  }", start) + 4
+        block = self.html[start:end]
+        for marker in (".gacc-overlay", "input", "textarea", "select", "isContentEditable"):
+            self.assertIn(marker, block)
+        self.assertRegex(
+            self.html,
+            r"window\.addEventListener\('keydown', e => \{\s*"
+            r"if \(isTextInputTarget\(e\.target\)\) return;",
+        )
+
+    def test_narrow_portrait_menu_tabs_and_continue_fit(self) -> None:
+        tabs = re.search(r"\.menu-tabs\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(tabs)
+        self.assertIn("repeat(3,minmax(0,1fr))", tabs.group(1))
+        self.assertRegex(self.html, r"#continueBtn\s*\{[^}]*flex:none")
+        self.assertRegex(
+            self.html,
+            r"@media \(max-width:360px\)\{[^}]*\.menu-tab\{[^}]*font-size:10\.5px",
+        )
+
+    def test_hidden_overlays_are_inert_and_aria_hidden(self) -> None:
+        self.assertIn("function syncOverlayA11y()", self.html)
+        for overlay_id in ("over", "paused"):
+            tag = re.search(rf'<div[^>]*id="{overlay_id}"[^>]*>', self.html)
+            self.assertIsNotNone(tag, overlay_id)
+            self.assertIn('aria-hidden="true"', tag.group(0))
+            self.assertIn("inert", tag.group(0))
+        menu = re.search(r'<div[^>]*id="menu"[^>]*>', self.html)
+        self.assertIsNotNone(menu)
+        self.assertNotIn('aria-hidden="true"', menu.group(0))
+        start = self.html.index("function syncOverlayA11y()")
+        end = self.html.index("\n  }", start) + 4
+        sync = self.html[start:end]
+        self.assertIn("aria-hidden", sync)
+        self.assertIn(".inert", sync)
+        hud_start = self.html.index("function syncHudActions()")
+        hud_end = self.html.index("\n  }", hud_start) + 4
+        self.assertIn("syncOverlayA11y()", self.html[hud_start:hud_end])
+
+    def test_debug_reset_syncs_overlay_and_hud_state(self) -> None:
+        hcr = self.html.index("window.HCR = {")
+        start = self.html.index("reset(){", hcr)
+        end = self.html.index("\n    },", start) + 7
+        block = self.html[start:end]
+        self.assertIn("syncHudActions()", block)
+        self.assertIn("hideAllOverlays()", block)
+
+    def test_account_widget_touch_targets_meet_minimum(self) -> None:
+        js = ACCOUNT_JS_PATH.read_text(encoding="utf-8")
+        close = re.search(r"\.gacc-close\{([^}]*)\}", js)
+        self.assertIsNotNone(close)
+        self.assertIn("width:44px", close.group(1))
+        self.assertIn("height:44px", close.group(1))
+        for selector in (".gacc-tab", ".gacc-guest-link"):
+            block = re.search(rf"{re.escape(selector)}\{{([^}}]*)\}}", js)
+            self.assertIsNotNone(block, selector)
+            self.assertIn("min-height:44px", block.group(1), selector)
+
     def test_portal_metadata_uses_original_name(self) -> None:
         server = (ROOT / "Games" / "server.py").read_text(encoding="utf-8")
         self.assertIn(f'"title": "{NEW_TITLE}"', server)
