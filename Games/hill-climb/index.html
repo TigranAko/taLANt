@@ -632,10 +632,13 @@
   const LAT_C     = 65;
   const ENGINE_TORQUE = 25500;   // базовый суммарный момент на оба моста
   const ENGINE_OMEGA  = 98;      // рад/с — базовая отсечка
-  const ENGINE_REACTION = 0.18;  // реактивный момент двигателя на кузов
+  const ENGINE_REACTION = 0.26;  // реактивный момент двигателя на кузов
   const BRAKE_TORQUE  = 42000;
   const MU            = 1.18;    // базовый коэффициент сцепления
-  const AIR_TORQUE    = 4.6;     // управление наклоном в полёте (рад/с²)
+  const AIR_TORQUE    = 6.4;     // управление наклоном в полёте (рад/с²)
+  const AIR_TIME_STEP = 1;       // секунд полёта до бонуса
+  const AIR_TIME_REWARD = 10;    // монет за каждую секунду полёта
+  const AIR_FLIP_REWARD = 100;   // монет за полный оборот кузова
   const FUEL_BASE_RATE = 3.0;    // % бака в секунду — постоянный расход в заезде (накат/холостой ход)
   const FUEL_GAS_EXTRA = 1.0;    // % бака в секунду — добавка под газом
   const FUEL_IDLE_RATE = FUEL_BASE_RATE;
@@ -937,6 +940,10 @@
   let runAirTime = 0;
   let groundedOnce = false;
   let airEpisode = 0;
+  let airPrevAngle = 0;
+  let airSpinAngle = 0;
+  let airFlipsPaid = 0;
+  let airNextPay = AIR_TIME_STEP;
   let runTopSpeed = 0;
   let landingSfxAt = -10;
   let lowFuelAt = -10;
@@ -1000,6 +1007,10 @@
     runAirTime = 0;
     groundedOnce = false;
     airEpisode = 0;
+    airPrevAngle = 0;
+    airSpinAngle = 0;
+    airFlipsPaid = 0;
+    airNextPay = AIR_TIME_STEP;
     runTopSpeed = 0;
     landingSfxAt = -10;
     lowFuelAt = -10;
@@ -1048,12 +1059,12 @@
   const COIN_VALUES = [5,10,25,50,100,200,500,1000,1500,2000];
   const COIN_TIERS = [
     { min:0,    values:[5,5,5,10,10,25,25,50] },
-    { min:220,  values:[10,10,10,25,25,50,50,100] },
-    { min:550,  values:[25,25,25,50,50,100,100,200] },
-    { min:950,  values:[50,50,50,100,100,200,200,500] },
-    { min:1500, values:[100,100,100,200,200,500,500,1000] },
-    { min:2200, values:[200,200,500,500,1000,1000,1500] },
-    { min:3000, values:[500,500,1000,1000,1500,2000,2000] }
+    { min:120,  values:[10,10,10,25,25,50,50,100] },
+    { min:300,  values:[25,25,25,50,50,100,100,200] },
+    { min:600,  values:[50,50,50,100,100,200,200,500] },
+    { min:1000, values:[100,100,100,200,200,500,500,1000] },
+    { min:1600, values:[200,200,500,500,1000,1000,1500] },
+    { min:2400, values:[500,500,1000,1000,1500,2000,2000] }
   ];
   function pick(arr){ return arr[Math.floor(srand()*arr.length)]; }
   function coinTierAt(x){
@@ -1072,6 +1083,17 @@
     const i = COIN_VALUES.indexOf(v);
     return COIN_VALUES[Math.min(COIN_VALUES.length-1, (i < 0 ? 0 : i) + 1)];
   }
+  function awardAirBonus(amount, label){
+    if (state !== 'play' || amount <= 0) return;
+    coinsRun += amount;
+    checkpointDirty = true;
+    if (floaters.length > 18) floaters.splice(0, floaters.length - 18);
+    floaters.push({
+      x: car.x, y: car.y - 78, vy: -66, life: 1.25, max: 1.25,
+      text: label + ' +' + amount, color: 'rgb(190,236,255)'
+    });
+    coinSound(amount);
+  }
 
   function ensureSpawns(initial){
     const far = car.x + 3600;
@@ -1087,7 +1109,25 @@
         nextCanX = x + CAN_GAP_MIN + srange(0, CAN_GAP_EXTRA);
       }
 
-      // монеты: только на земле, плотность сильно снижена
+      // воздушные дуги монет над рельефом: детерминированно через srand, шанс ~35 %
+      if (srand() < 0.35){
+        const n = 4 + Math.floor(srand()*3);          // 4–6 монет в дуге
+        const step = 46 + srand()*14;
+        const x0 = x + 40 + srand()*80;
+        const x1 = x0 + step*(n-1);
+        const h = 60 + srand()*120;
+        for (let i=0;i<n;i++){
+          const t = i/(n-1);
+          const cx = x0 + (x1 - x0)*t;
+          let value = coinValueAt(cx, true);
+          if (i === Math.floor(n/2) && srand() < 0.55) value = nextCoinValue(value);
+          const r = coinStyle(value).r;
+          const y = terrainY(cx) - r - 2 - h*4*t*(1-t);
+          coins.push({ x:cx, y, got:false, phase:srange(0,6.28), value, air:true });
+        }
+      }
+
+      // монеты: на земле, плотность сильно снижена
       if (srand() < 0.58){
         const n = 2 + Math.floor(srand()*3);
         const step = 42 + srand()*10;
@@ -1563,11 +1603,8 @@
   }
   function crashFromContact(){
     const tilt = Math.abs(Math.atan2(Math.sin(car.a), Math.cos(car.a)));
-    const speed = Math.hypot(car.vx, car.vy);
     if (tilt > 0.92){
       doCrash('Переворот', 'В полёте выравнивай машину: газ поднимает нос, тормоз опускает.');
-    } else if (speed > 900 && car.vy > 300){
-      doCrash('Жёсткое приземление', 'Перед приземлением выровняй кузов и сбрось газ.');
     } else {
       doCrash('Кузов задел землю', 'Не задирай нос на гребнях — отпускай газ чуть раньше.');
     }
@@ -3216,7 +3253,7 @@
   }
 
   function collect(){
-    // монеты лежат на земле и собираются при проезде
+    // монеты собираются при проезде или пролёте рядом с ними
     let gotAny = false;
     for (const c of coins){
       if (c.got) continue;
@@ -3307,10 +3344,32 @@
         beep(620, 0.075, 'square', 0.038, 0.09);
       }
       distance = computeDistance();
-      if (!wheels[0].grounded && !wheels[1].grounded) runAirTime += dt;
-      if (wheels[0].grounded || wheels[1].grounded) groundedOnce = true;
-      if (!wheels[0].grounded && !wheels[1].grounded) airEpisode += dt;
-      else airEpisode = 0;
+      const onGround = wheels[0].grounded || wheels[1].grounded;
+      if (!onGround){
+        runAirTime += dt;
+        airEpisode += dt;
+        // развёртка угла кузова: считаем полные обороты в воздухе
+        let dA = car.a - airPrevAngle;
+        while (dA > Math.PI) dA -= Math.PI*2;
+        while (dA < -Math.PI) dA += Math.PI*2;
+        airSpinAngle += dA;
+        const flips = Math.floor(Math.abs(airSpinAngle)/(Math.PI*2));
+        if (flips > airFlipsPaid){
+          airFlipsPaid = flips;
+          awardAirBonus(AIR_FLIP_REWARD, 'Оборот');
+        }
+        while (airEpisode >= airNextPay){
+          airNextPay += AIR_TIME_STEP;
+          awardAirBonus(AIR_TIME_REWARD, 'Полёт');
+        }
+      } else {
+        groundedOnce = true;
+        airEpisode = 0;
+        airSpinAngle = 0;
+        airFlipsPaid = 0;
+        airNextPay = AIR_TIME_STEP;
+      }
+      airPrevAngle = car.a;
       const kmhNow = Math.abs(car.vx)*3.6/PX_PER_M;
       if (kmhNow > runTopSpeed) runTopSpeed = kmhNow;
       updateBestsForDistance(Math.floor(distance));

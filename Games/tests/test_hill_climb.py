@@ -148,13 +148,16 @@ class HillClimbContractTests(unittest.TestCase):
         steps_match = re.search(r"while \(acc >= FD && steps < (\d+)\)", self.html)
         self.assertIsNotNone(steps_match)
         self.assertGreaterEqual(int(steps_match.group(1)), 20)
-        # Управление в воздухе и реактивный момент двигателя должны быть мягче.
+        # Управление в воздухе и реактивный момент двигателя должны быть живее,
+        # но оставаться в разумных пределах управляемости.
         air_match = re.search(r"const AIR_TORQUE\s*=\s*([\d.]+);", self.html)
         self.assertIsNotNone(air_match)
-        self.assertLessEqual(float(air_match.group(1)), 5.5)
+        self.assertGreaterEqual(float(air_match.group(1)), 6.0)
+        self.assertLessEqual(float(air_match.group(1)), 7.0)
         reaction_match = re.search(r"const ENGINE_REACTION\s*=\s*([\d.]+);", self.html)
         self.assertIsNotNone(reaction_match)
-        self.assertLessEqual(float(reaction_match.group(1)), 0.25)
+        self.assertGreaterEqual(float(reaction_match.group(1)), 0.24)
+        self.assertLessEqual(float(reaction_match.group(1)), 0.28)
         # Расход топлива задан именованными константами: 4-5 %/с под газом, ~3 %/с на холостом.
         gas = self._const_number("FUEL_GAS_RATE")
         idle = self._const_number("FUEL_IDLE_RATE")
@@ -368,6 +371,116 @@ class HillClimbContractTests(unittest.TestCase):
         block = self._css_block(self.html, "@media (max-width:560px) and (max-height:640px){")
         self.assertIn(".menu-tagline,.menu-hint{display:none}", block)
         self.assertIn("max-height:calc(100dvh - 16px)", block)
+
+    def test_crash_contact_drops_hard_landing_reason(self) -> None:
+        start = self.html.index("function crashFromContact()")
+        end = self.html.index("function updateBestsForDistance", start)
+        block = self.html[start:end]
+        self.assertIn("Переворот", block)
+        self.assertIn("Кузов задел землю", block)
+        self.assertNotIn("Жёсткое приземление", self.html)
+        self.assertIn("Бензин закончился", self.html)
+
+    def test_air_coin_arcs_use_existing_rng(self) -> None:
+        start = self.html.index("function ensureSpawns")
+        end = self.html.index("/* ======================= ввод", start)
+        block = self.html[start:end]
+        self.assertIn("air:true", block)
+        self.assertRegex(block, r"srand\(\)\s*<\s*0\.35")
+        self.assertRegex(block, r"4\s*\+\s*Math\.floor\(srand\(\)\s*\*\s*3\)")
+        self.assertRegex(block, r"4\*t\*\(1-t\)|4\s*\*\s*t\s*\*\s*\(1\s*-\s*t\)")
+        self.assertIn("terrainY", block)
+        # Сбор в collect не отфильтровывает воздушные монеты.
+        collect_start = self.html.index("function collect()")
+        collect_end = self.html.index("/* ======================= обновление игры", collect_start)
+        collect_block = self.html[collect_start:collect_end]
+        self.assertNotIn("c.air", collect_block)
+        self.assertRegex(collect_block, r"dx\*dx\s*\+\s*dy\*dy\s*<\s*grab")
+
+    def test_coin_tiers_thresholds_and_values_shift_earlier(self) -> None:
+        start = self.html.index("const COIN_TIERS")
+        end = self.html.index("function pick(", start)
+        block = self.html[start:end]
+        entries = re.findall(
+            r"\{\s*min:\s*(\d+)\s*,\s*values:\s*\[([0-9,\s]+)\]\s*\}", block
+        )
+        self.assertGreaterEqual(len(entries), 5)
+        mins = [int(m) for m, _ in entries]
+        values = [
+            [int(v) for v in vals.split(",") if v.strip()] for _, vals in entries
+        ]
+        expected = (
+            (100, 150, 10),
+            (270, 340, 25),
+            (560, 650, 50),
+            (950, 1050, 100),
+        )
+        for idx, (lo, hi, base) in enumerate(expected, start=1):
+            self.assertGreaterEqual(mins[idx], lo)
+            self.assertLessEqual(mins[idx], hi)
+            self.assertEqual(min(values[idx]), base)
+        self.assertEqual(min(values[0]), 5)
+        self.assertEqual(mins, sorted(mins))
+        coin_values_match = re.search(
+            r"const COIN_VALUES\s*=\s*\[([0-9,\s]+)\]", self.html
+        )
+        self.assertIsNotNone(coin_values_match)
+        coin_values = [
+            int(v) for v in coin_values_match.group(1).split(",") if v.strip()
+        ]
+        for vals in values:
+            for v in vals:
+                self.assertIn(v, coin_values)
+        # Воздушные дуги берут усиленные номиналы, бонус карты сдвигает tier.
+        self.assertIn("vals.slice(Math.floor(vals.length/2))", self.html)
+        self.assertIn("activeMap.coinBonus", self.html)
+
+    def test_air_time_and_flip_rewards_contract(self) -> None:
+        for name, lo, hi in (
+            ("AIR_TIME_STEP", 0.5, 2.0),
+            ("AIR_TIME_REWARD", 5, 50),
+            ("AIR_FLIP_REWARD", 50, 250),
+        ):
+            match = re.search(rf"const {name}\s*=\s*([\d.]+);", self.html)
+            self.assertIsNotNone(match, name)
+            self.assertGreaterEqual(float(match.group(1)), lo)
+            self.assertLessEqual(float(match.group(1)), hi)
+        award = re.search(
+            r"function awardAirBonus\(([^)]*)\)\{(.*?)\n  \}", self.html, re.S
+        )
+        self.assertIsNotNone(award)
+        body = award.group(2)
+        self.assertIn("coinsRun +=", body)
+        self.assertIn("checkpointDirty = true", body)
+        self.assertNotIn("totalCoins", body)
+        self.assertIn("floaters.push", body)
+        self.assertIn("awardAirBonus(AIR_TIME_REWARD, 'Полёт')", self.html)
+        self.assertIn("awardAirBonus(AIR_FLIP_REWARD, 'Оборот')", self.html)
+        update_start = self.html.index("function updateGame(dt)")
+        update_end = self.html.index("const ui = {", update_start)
+        update_block = self.html[update_start:update_end]
+        self.assertIn("airSpinAngle", update_block)
+        self.assertIn("airFlipsPaid", update_block)
+        self.assertIn("airNextPay", update_block)
+        self.assertIn("Math.PI*2", update_block)
+        self.assertIn("runAirTime += dt", update_block)
+        reset_start = self.html.index("function resetWorld(cp)")
+        reset_end = self.html.index(
+            "/* ======================= генерация монет", reset_start
+        )
+        reset_block = self.html[reset_start:reset_end]
+        for var in ("airSpinAngle", "airFlipsPaid", "airNextPay", "airPrevAngle"):
+            self.assertIn(var, reset_block)
+        over_start = self.html.index("function showOver()")
+        over_end = self.html.index("function pauseGame()", over_start)
+        self.assertIn("runAirTime", self.html[over_start:over_end])
+
+    def test_readme_describes_air_rewards_and_tiers(self) -> None:
+        text = self.readme.lower()
+        self.assertIn("воздушны", text)
+        self.assertIn("дуг", text)
+        self.assertIn("полёт +10", text)
+        self.assertIn("оборот +100", text)
 
     def test_portal_metadata_uses_original_name(self) -> None:
         server = (ROOT / "Games" / "server.py").read_text(encoding="utf-8")
