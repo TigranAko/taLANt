@@ -234,6 +234,69 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIsNotNone(sync_match)
         self.assertIn("hcr_muted", sync_match.group(1))
 
+    @staticmethod
+    def _css_block(html: str, marker: str) -> str:
+        start = html.index(marker)
+        brace = html.index("{", start)
+        depth = 0
+        for i in range(brace, len(html)):
+            if html[i] == "{":
+                depth += 1
+            elif html[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    return html[start:i + 1]
+        raise AssertionError(f"unclosed CSS block: {marker}")
+
+    def test_hud_actions_stay_clickable_above_overlays(self) -> None:
+        self.assertIn('class="hud-actions"', self.html)
+        actions = re.search(r"\.hud-actions\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(actions)
+        self.assertIn("position:fixed", actions.group(1))
+        z_actions = re.search(r"z-index:(\d+)", actions.group(1))
+        overlay = re.search(r"\.overlay\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(overlay)
+        z_overlay = re.search(r"z-index:(\d+)", overlay.group(1))
+        self.assertIsNotNone(z_actions)
+        self.assertIsNotNone(z_overlay)
+        self.assertGreater(int(z_actions.group(1)), int(z_overlay.group(1)))
+        # Пауза доступна только в заезде/паузе, а не в меню и на экране аварии.
+        self.assertRegex(self.html, r'id="pauseBtn"[^>]*disabled')
+        self.assertIn("function syncHudActions()", self.html)
+        self.assertIn("pauseBtn.disabled", self.html)
+        self.assertIn('id="menuSoundBtn"', self.html)
+        self.assertIn("body.menu-open .hud-actions{display:none}", self.html)
+        for call in ("startGame", "continueRun", "pauseGame", "resumeGame", "goMenu", "doCrash"):
+            start = self.html.index(f"function {call}(")
+            end = self.html.index("\n  }", start) + 4
+            self.assertIn("syncHudActions();", self.html[start:end], call)
+
+    def test_short_landscape_menu_uses_single_inner_scroll(self) -> None:
+        low = self._css_block(self.html, "@media (max-height:520px){")
+        self.assertIn("grid-template-columns", low)
+        self.assertIn("grid-template-areas", low)
+        self.assertIn("grid-template-rows", low)
+        self.assertRegex(low, r"\.menu-panels\{[^}]*overflow-y:auto")
+        self.assertRegex(low, r"#menu\{[^}]*overflow:hidden")
+        # Экран аварии и пауза помещаются без прокрутки на 844x390.
+        self.assertRegex(low, r"#over \.stats\{[^}]*grid-template-columns:repeat\(4,1fr\)")
+        self.assertRegex(low, r"#over \.card\{[^}]*max-height:calc\(100dvh - 16px")
+        self.assertRegex(low, r"#paused \.card\{[^}]*max-height:calc\(100dvh - 16px")
+
+    def test_wide_short_menu_uses_two_columns(self) -> None:
+        block = self._css_block(
+            self.html,
+            "@media (min-width:900px) and (min-height:521px) and (max-height:900px){",
+        )
+        self.assertIn("grid-template-columns", block)
+        self.assertIn("grid-template-areas", block)
+        self.assertRegex(block, r"\.menu-panels\{[^}]*overflow-y:auto")
+
+    def test_small_portrait_menu_fits_viewport(self) -> None:
+        block = self._css_block(self.html, "@media (max-width:560px) and (max-height:640px){")
+        self.assertIn(".menu-tagline,.menu-hint{display:none}", block)
+        self.assertIn("max-height:calc(100dvh - 16px)", block)
+
     def test_portal_metadata_uses_original_name(self) -> None:
         server = (ROOT / "Games" / "server.py").read_text(encoding="utf-8")
         self.assertIn(f'"title": "{NEW_TITLE}"', server)
