@@ -521,9 +521,56 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertRegex(block, r"\.menu-panels\{[^}]*overflow-y:auto")
 
     def test_small_portrait_menu_fits_viewport(self) -> None:
-        block = self._css_block(self.html, "@media (max-width:560px) and (max-height:640px){")
-        self.assertIn(".menu-tagline,.menu-hint{display:none}", block)
-        self.assertIn("max-height:calc(100dvh - 16px)", block)
+        # Жёсткий разрыв по max-height:640 убран: портретная раскладка
+        # остаётся гибкой flex-колонкой с прокруткой только списка.
+        self.assertNotIn("@media (max-width:560px) and (max-height:640px)", self.html)
+        card = re.search(r"\.menu-card\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(card)
+        body = card.group(1)
+        for marker in ("display:flex", "flex-direction:column", "min-height:0", "overflow:hidden"):
+            self.assertIn(marker, body)
+        self.assertIn("#menu.overlay{overflow:hidden}", self.html)
+        panels = re.search(r"\.menu-panels\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(panels)
+        panel_css = panels.group(1)
+        self.assertIn("min-height:0", panel_css)
+        self.assertIn("flex:1 1 auto", panel_css)
+        self.assertIn("overflow-y:auto", panel_css)
+        mobile = self._css_block(self.html, "@media (max-width:560px){")
+        self.assertIn(".menu-tagline,.menu-hint{display:none}", mobile)
+        self.assertIn("max-height:calc(100dvh - 16px", mobile)
+        panel_min = re.search(r"\.menu-panels\s*\{[^}]*min-height:(\d+)px", mobile)
+        self.assertIsNotNone(panel_min)
+        self.assertGreaterEqual(int(panel_min.group(1)), 150)
+        self.assertLessEqual(int(panel_min.group(1)), 170)
+        self.assertRegex(mobile, r"#playBtn\s*\{[^}]*padding:")
+        self.assertRegex(self.html, r"#playBtn\s*\{[^}]*flex:none", )
+
+    def test_hud_numbers_use_compact_format_and_shrink(self) -> None:
+        self.assertIn("function formatCompact(n)", self.html)
+        start = self.html.index("function formatCompact(n)")
+        end = self.html.index("\n  }", start) + 4
+        block = self.html[start:end]
+        self.assertIn("тыс.", block)
+        self.assertIn("млн", block)
+        self.assertIn("'.'", block)
+        self.assertIn("','", block)
+        for expr in (
+            "ui.dist.textContent = formatCompact(d)",
+            "ui.coins.textContent = formatCompact(runCoins)",
+            "ui.best.textContent = formatCompact(b)",
+        ):
+            self.assertIn(expr, self.html, expr)
+        side = re.search(r"\.hud-side\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(side)
+        self.assertIn("min-width:0", side.group(1))
+        pill = re.search(r"\.pill\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(pill)
+        self.assertIn("min-width:0", pill.group(1))
+        values = re.search(r"#dist,#coins,#best\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(values)
+        self.assertIn("min-width:0", values.group(1))
+        self.assertIn("overflow:hidden", values.group(1))
 
     def test_body_contact_points_and_honest_crash_reasons(self) -> None:
         points = re.findall(
