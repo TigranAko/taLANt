@@ -546,6 +546,71 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertRegex(mobile, r"#playBtn\s*\{[^}]*padding:")
         self.assertRegex(self.html, r"#playBtn\s*\{[^}]*flex:none", )
 
+    def test_viewport_allows_zoom_with_touch_safe_controls(self) -> None:
+        tag = re.search(r'<meta name="viewport"[^>]*>', self.html)
+        self.assertIsNotNone(tag)
+        meta = tag.group(0)
+        self.assertNotIn("maximum-scale", meta)
+        self.assertNotIn("user-scalable=no", meta)
+        self.assertIn("viewport-fit=cover", meta)
+        canvas = re.search(r"canvas\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(canvas)
+        self.assertIn("touch-action:none", canvas.group(1))
+        pedal = re.search(r"\.pedal\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(pedal)
+        self.assertIn("touch-action:none", pedal.group(1))
+
+    def test_pedals_are_at_least_120_and_reset_on_blur(self) -> None:
+        pedal = re.search(r"\.pedal\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(pedal)
+        body = pedal.group(1)
+        self.assertIn("min-height:44px", body)
+        width = re.search(r"width:clamp\((\d+)px", body)
+        height = re.search(r"height:clamp\((\d+)px", body)
+        self.assertIsNotNone(width)
+        self.assertIsNotNone(height)
+        self.assertGreaterEqual(int(width.group(1)), 120)
+        self.assertGreaterEqual(int(height.group(1)), 120)
+        self.assertNotIn("width:80px", self.html)
+        self.assertIn("function resetInputs()", self.html)
+        self.assertIn("window.addEventListener('blur', resetInputs)", self.html)
+        vis_start = self.html.index("document.addEventListener('visibilitychange'")
+        vis_end = self.html.index("\n  });", vis_start) + 6
+        self.assertIn("resetInputs()", self.html[vis_start:vis_end])
+        bind_start = self.html.index("function bindPedal(el, on, off)")
+        bind_block = self.html[bind_start:self.html.index("bindPedal($('gasBtn')", bind_start)]
+        for marker in (
+            "pointerId",
+            "if (pointerId !== null) return;",
+            "e.pointerId !== pointerId",
+            "pedalResetters.push(reset)",
+            "'pointercancel'",
+        ):
+            self.assertIn(marker, bind_block, marker)
+
+    def test_hud_action_gap_and_account_trigger_target_and_focus(self) -> None:
+        actions = re.search(r"\.hud-actions\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(actions)
+        gap = re.search(r"gap:(\d+)px", actions.group(1))
+        self.assertIsNotNone(gap)
+        self.assertGreaterEqual(int(gap.group(1)), 8)
+        mobile = self._css_block(self.html, "@media (max-width:640px){")
+        mobile_actions = re.search(r"\.hud-actions\s*\{([^}]*)\}", mobile)
+        self.assertIsNotNone(mobile_actions)
+        mobile_gap = re.search(r"gap:(\d+)px", mobile_actions.group(1))
+        self.assertIsNotNone(mobile_gap)
+        self.assertGreaterEqual(int(mobile_gap.group(1)), 8)
+        js = ACCOUNT_JS_PATH.read_text(encoding="utf-8")
+        trigger = re.search(r"\.gacc-trigger\{([^}]*)\}", js)
+        self.assertIsNotNone(trigger)
+        self.assertIn("min-height:44px", trigger.group(1))
+        self.assertIn("min-width:44px", trigger.group(1))
+        focus = re.search(r"\.gacc-trigger:focus-visible\{([^}]*)\}", js)
+        self.assertIsNotNone(focus)
+        self.assertIn("outline:", focus.group(1))
+        self.assertNotIn("outline:none", focus.group(1))
+        self.assertNotIn("min-height:38px", js)
+
     def test_hud_numbers_use_compact_format_and_shrink(self) -> None:
         self.assertIn("function formatCompact(n)", self.html)
         start = self.html.index("function formatCompact(n)")
