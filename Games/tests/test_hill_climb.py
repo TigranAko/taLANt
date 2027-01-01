@@ -281,7 +281,7 @@ class HillClimbContractTests(unittest.TestCase):
 
     def test_hud_shows_distance_to_next_canister(self) -> None:
         fuel_block = re.search(
-            r'<div id="fuelWrap">.*?<div id="speedo">', self.html, re.S
+            r'<div id="fuelWrap">.*?<div[^>]*id="speedo"[^>]*>', self.html, re.S
         )
         self.assertIsNotNone(fuel_block)
         self.assertIn('id="canDist"', fuel_block.group(0))
@@ -1052,7 +1052,7 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertRegex(self.html, r"#continueBtn\s*\{[^}]*flex:none")
         self.assertRegex(
             self.html,
-            r"@media \(max-width:360px\)\{[^}]*\.menu-tab\{[^}]*font-size:10\.5px",
+            r"@media \(max-width:360px\)\{[^}]*\.menu-tab\{[^}]*font-size:11px",
         )
 
     def test_hidden_overlays_are_inert_and_aria_hidden(self) -> None:
@@ -1397,6 +1397,246 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("новый рекорд", text)
         self.assertIn("монеты зачислены", text)
         self.assertIn("улучшить машину", text)
+
+    def test_typography_scale_contrast_and_mobile_upgrade_effects(self) -> None:
+        root = re.search(r":root\{([^}]*)\}", self.html, re.S)
+        self.assertIsNotNone(root)
+        root_css = root.group(1)
+        expected_min = {
+            "--fs-caption": 11.0,
+            "--fs-small": 11.0,
+            "--fs-desc": 13.0,
+            "--fs-btn": 15.0,
+        }
+        for var, minimum in expected_min.items():
+            self.assertIn(var, root_css, var)
+            m = re.search(
+                re.escape(var) + r":clamp\((\d+(?:\.\d+)?)px", root_css
+            )
+            self.assertIsNotNone(m, var)
+            self.assertGreaterEqual(float(m.group(1)), minimum, var)
+        # Все явные px-кегли в CSS не меньше 11 px.
+        for size in re.findall(r"font-size:(\d+(?:\.\d+)?)px", self.html):
+            self.assertGreaterEqual(float(size), 11.0, f"font-size:{size}px")
+        # Кнопки и описания используют шкалу.
+        self.assertRegex(self.html, r"\.btn\{[^}]*font-size:var\(--fs-btn\)")
+        self.assertRegex(self.html, r"\.upg-desc\{[^}]*font-size:var\(--fs-desc\)")
+        # Панели/карточки плотнее 0.92 alpha.
+        for var in ("--panel", "--panel-strong", "--card-top", "--card-bottom", "--glass"):
+            m = re.search(re.escape(var) + r":rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*(0?\.\d+|1)\s*\)", root_css)
+            self.assertIsNotNone(m, var)
+            self.assertGreaterEqual(float(m.group(1)), 0.92, var)
+        # Вторичный текст контрастнее 4.5:1 даже на плотной панели поверх светлого фона.
+        muted = re.search(r"--muted:(#[0-9a-fA-F]{6})", root_css)
+        self.assertIsNotNone(muted)
+        panel = re.search(r"--panel:rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(0?\.\d+|1)\s*\)", root_css)
+        self.assertIsNotNone(panel)
+        alpha = float(panel.group(4))
+        bg = [round(alpha * int(panel.group(i)) + (1 - alpha) * c) for i, c in ((1, 247), (2, 236), (3, 214))]
+
+        def lum(rgb):
+            vals = []
+            for c in rgb:
+                s = c / 255.0
+                vals.append(s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4)
+            return 0.2126 * vals[0] + 0.7152 * vals[1] + 0.0722 * vals[2]
+
+        fg_hex = muted.group(1).lstrip("#")
+        fg = [int(fg_hex[i:i + 2], 16) for i in (0, 2, 4)]
+        ratio = (lum(fg) + 0.05) / (lum(bg) + 0.05)
+        self.assertGreaterEqual(ratio, 4.5, f"contrast {ratio:.2f}")
+        for low in ("#7f93b3", "#8fa3c0", "#91a5c4", "#93a6c4"):
+            self.assertNotIn(low, self.html, low)
+        # Описания улучшений не скрываются на мобильном; видна короткая строка эффекта.
+        self.assertNotRegex(self.html, r"\.upg-desc\s*\{[^}]*display\s*:\s*none")
+        for marker in (
+            "short:'+8 % момента / ур.'",
+            "short:'+6 % хода / ур.'",
+            "short:'+4,5 % сцепления / ур.'",
+            "short:'+9 % тормозов / ур.'",
+            "upg-effect",
+            "Сейчас: ",
+            "Следующий уровень: ",
+        ):
+            self.assertIn(marker, self.html, marker)
+        render_upg = re.search(r"function renderUpgrades\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(render_upg)
+        self.assertIn("upg-effect", render_upg.group(1))
+        self.assertIn("b.effect", render_upg.group(1))
+        self.assertIn("title=", render_upg.group(1))
+
+    def test_aria_live_pressed_tabs_and_labels_contract(self) -> None:
+        self.assertRegex(self.html, r"<h1[^>]*class=\"brand-top\"[^>]*>ГОРНЫЙ ЗАЕЗД</h1>")
+        self.assertNotRegex(self.html, r"<div[^>]*class=\"brand-top\"")
+        canvas_tag = re.search(r"<canvas[^>]*id=\"c\"[^>]*>", self.html)
+        self.assertIsNotNone(canvas_tag)
+        self.assertIn('aria-hidden="true"', canvas_tag.group(0))
+        self.assertIn('tabindex="-1"', canvas_tag.group(0))
+        coins = re.search(r"<span[^>]*id=\"coins\"[^>]*>", self.html)
+        self.assertIsNotNone(coins)
+        self.assertNotIn("aria-live", coins.group(0))
+        for btn_id in ("soundBtn", "pauseBtn"):
+            tag = re.search(rf"<button[^>]*id=\"{btn_id}\"[^>]*>", self.html)
+            self.assertIsNotNone(tag, btn_id)
+            self.assertIn("aria-label=", tag.group(0), btn_id)
+        sound = re.search(r"<button[^>]*id=\"soundBtn\"[^>]*>", self.html)
+        self.assertIsNotNone(sound)
+        self.assertIn("aria-pressed=\"true\"", sound.group(0))
+        menu_sound = re.search(r"<button[^>]*id=\"menuSoundBtn\"[^>]*>", self.html)
+        self.assertIsNotNone(menu_sound)
+        self.assertIn("aria-pressed=\"true\"", menu_sound.group(0))
+        self.assertIn("aria-label=\"Звук\"", menu_sound.group(0))
+        sync_sound = re.search(r"function syncSoundBtn\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(sync_sound)
+        body = sync_sound.group(1)
+        self.assertIn("audio.muted ? 'false' : 'true'", body)
+        self.assertIn("aria-label", body)
+        self.assertIn("icon('soundOn')", body)
+        self.assertIn("icon('soundOff')", body)
+        # aria-live: покупки, сброс, рекорд; у монет в заезде его нет.
+        upg_note = re.search(r"<[^>]*id=\"upgNote\"[^>]*>", self.html)
+        self.assertIsNotNone(upg_note)
+        self.assertIn('role="status"', upg_note.group(0))
+        self.assertIn('aria-live="polite"', upg_note.group(0))
+        reset_ann = re.search(r"<[^>]*id=\"resetAnnounce\"[^>]*>", self.html)
+        self.assertIsNotNone(reset_ann)
+        self.assertIn('aria-live="polite"', reset_ann.group(0))
+        record = re.search(r"<[^>]*id=\"overRecordBadge\"[^>]*>", self.html)
+        self.assertIsNotNone(record)
+        self.assertIn('role="status"', record.group(0))
+        self.assertIn('aria-live="polite"', record.group(0))
+        # Скрытая воздушная подсказка исключена из дерева доступности до полёта.
+        air = re.search(r"<div[^>]*id=\"airHint\"[^>]*>", self.html)
+        self.assertIsNotNone(air)
+        self.assertIn("hidden", air.group(0))
+        self.assertIn('aria-hidden="true"', air.group(0))
+        self.assertIn("ui.airHint.hidden = !airborne;", self.html)
+        self.assertIn("ui.airHint.setAttribute('aria-hidden', airborne ? 'false' : 'true');", self.html)
+        # Вкладки: id/aria-controls/aria-labelledby, скрытые панели получают hidden.
+        for tab_id, panel_id in (("tabMap", "panelMap"), ("tabCar", "panelCar"), ("tabUpgrade", "panelUpgrade")):
+            tab = re.search(rf"<button[^>]*id=\"{tab_id}\"[^>]*>", self.html)
+            self.assertIsNotNone(tab, tab_id)
+            self.assertIn(f'aria-controls="{panel_id}"', tab.group(0))
+            panel = re.search(rf"<section[^>]*id=\"{panel_id}\"[^>]*>", self.html)
+            self.assertIsNotNone(panel, panel_id)
+            self.assertIn(f'aria-labelledby="{tab_id}"', panel.group(0))
+        for panel_id in ("panelMap", "panelUpgrade"):
+            panel = re.search(rf"<section[^>]*id=\"{panel_id}\"[^>]*>", self.html)
+            self.assertIn("hidden", panel.group(0), panel_id)
+        set_panel = re.search(r"function setMenuPanel\(name(?:,\s*focusTab)?\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(set_panel)
+        self.assertIn("p.hidden = !on", set_panel.group(1))
+        # Подписи скорости/дистанции и групп HUD.
+        speedo = re.search(r"<div[^>]*id=\"speedo\"[^>]*>", self.html)
+        self.assertIsNotNone(speedo)
+        self.assertIn("aria-label=", speedo.group(0))
+        hud = self.html[self.html.index('<div id="hud">'):self.html.index('<div class="hud-actions">')]
+        self.assertIn('aria-label="Дистанция"', hud)
+        self.assertIn('aria-label="Монеты', hud)
+        pause_js = re.search(r"function syncHudActions\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(pause_js)
+        self.assertIn("pauseBtn.setAttribute('aria-label'", pause_js.group(1))
+
+    def test_safe_area_fallbacks_pedal_insets_and_pointer_hints(self) -> None:
+        # Порядок fallback: сначала 100vh, затем 100dvh (старые WebView).
+        def fallback_order(block: str, context: str) -> None:
+            vh = block.find("max-height:calc(100vh")
+            dvh = block.find("max-height:calc(100dvh")
+            self.assertNotEqual(vh, -1, context + " no 100vh")
+            self.assertNotEqual(dvh, -1, context + " no 100dvh")
+            self.assertLess(vh, dvh, context)
+
+        card = re.search(r"\n  \.card\{([^}]*)\}", self.html)
+        self.assertIsNotNone(card)
+        fallback_order(card.group(1), ".card")
+        for side in ("safe-area-inset-top", "safe-area-inset-bottom"):
+            self.assertIn(side, card.group(1))
+        menu_card = re.search(r"\.menu-card\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(menu_card)
+        fallback_order(menu_card.group(1), ".menu-card")
+        for side in ("safe-area-inset-top", "safe-area-inset-bottom"):
+            self.assertIn(side, menu_card.group(1))
+        mobile = self._css_block(self.html, "@media (max-width:560px){")
+        mobile_card = re.search(r"\.menu-card\{([^}]*)\}", mobile)
+        self.assertIsNotNone(mobile_card)
+        fallback_order(mobile_card.group(1), "mobile .menu-card")
+        low = self._css_block(self.html, "@media (max-height:520px){")
+        low_menu = re.search(r"#menu \.menu-card\{([^}]*)\}", low)
+        self.assertIsNotNone(low_menu)
+        fallback_order(low_menu.group(1), "low #menu .menu-card")
+        for selector in ("#over .card", "#paused .card", "#resetDialog .card"):
+            m = re.search(re.escape(selector) + r"\{([^}]*)\}", low)
+            self.assertIsNotNone(m, selector)
+            fallback_order(m.group(1), selector)
+            self.assertIn("safe-area-inset-top", m.group(1), selector)
+            self.assertIn("safe-area-inset-bottom", m.group(1), selector)
+        # Педали отодвинуты от краёв в широком ландшафте (>=24 px + safe-area).
+        wide = re.search(
+            r"@media \(min-width:700px\) and \(orientation:landscape\)\{([^}]*\.pedals\{[^}]*\})",
+            self.html,
+        )
+        self.assertIsNotNone(wide)
+        inset = re.search(
+            r"\.pedals\{padding:0 calc\((\d+)px \+ env\(safe-area-inset-right\)\) 0 calc\((\d+)px \+ env\(safe-area-inset-left\)\)",
+            wide.group(1),
+        )
+        self.assertIsNotNone(inset)
+        self.assertGreaterEqual(int(inset.group(1)), 24)
+        self.assertGreaterEqual(int(inset.group(2)), 24)
+        # Подсказки: клавиатурные только при pointer:fine, тач-подсказка о педалях/наклоне.
+        self.assertIn('class="menu-hint keys-hint"', self.html)
+        self.assertIn('class="menu-hint touch-hint"', self.html)
+        fine = self._css_block(self.html, "@media (pointer:fine){")
+        self.assertRegex(fine, r"\.keys-hint\{display:block;?\}")
+        self.assertRegex(fine, r"\.touch-hint\{display:none;?\}")
+        touch = re.search(r'<div class="menu-hint touch-hint">(.*?)</div>', self.html, re.S)
+        self.assertIsNotNone(touch)
+        low_touch = touch.group(1).lower()
+        self.assertIn("педал", low_touch)
+        self.assertIn("наклон", low_touch)
+        # visualViewport в окне аккаунта.
+        js = ACCOUNT_JS_PATH.read_text(encoding="utf-8")
+        self.assertIn("visualViewport", js)
+        self.assertIn("--gacc-vh", js)
+        self.assertIn("max-height:calc(100vh", js)
+
+    def test_inline_svg_icons_replace_critical_emoji(self) -> None:
+        for glyph in (
+            "🛻", "🚙", "🚚", "🪛", "🛞", "🪙", "🔊", "🔇",
+            "❚", "⛽", "🗺", "🛠", "⚙", "🛑", "🏔", "🏜", "⛰", "🌑", "✈", "⚠",
+        ):
+            self.assertNotIn(glyph, self.html, glyph)
+        self.assertGreaterEqual(self.html.count("<svg"), 5)
+        self.assertIn("viewBox=\"0 0 24 24\"", self.html)
+        self.assertIn('aria-hidden="true"', self.html)
+        self.assertIn("function icon(name", self.html)
+        self.assertIn("const ICONS = {", self.html)
+        for name in (
+            "soundOn", "soundOff", "pause", "fuel", "coin",
+            "tabMap", "tabCar", "tabUpgrade", "carPickup", "carBuggy", "carTruck",
+            "upgEngine", "upgSusp", "upgTires", "upgBrake", "plane",
+        ):
+            self.assertIn(name + ":", self.html, name)
+        for fn in ("renderMapPanel", "renderCarPanel", "renderUpgrades"):
+            m = re.search(rf"function {fn}\(\)\{{(.*?)\n  \}}", self.html, re.S)
+            self.assertIsNotNone(m, fn)
+            self.assertIn("icon(", m.group(1), fn)
+        # Инлайн-SVG не тянет внешние файлы и не ломает self-contained контракт.
+        self.assertNotRegex(self.html, r"<use[^>]+href=")
+        render_upg = re.search(r"function renderUpgrades\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(render_upg)
+        self.assertIn("icon('coin')", render_upg.group(1))
+        self.assertNotIn("🪙", render_upg.group(1))
+        # Подписи/ARIA у статических SVG-кнопок.
+        for btn_id in ("soundBtn", "pauseBtn", "brakeBtn", "gasBtn"):
+            tag = re.search(rf"<button[^>]*id=\"{btn_id}\"[^>]*>", self.html)
+            self.assertIsNotNone(tag)
+            self.assertIn("aria-label=", tag.group(0))
+
+    def test_readme_documents_typography_icons_and_touch_hints(self) -> None:
+        text = self.readme.lower()
+        for word in ("svg", "подсказк", "педал", "наклон", "шрифт", "контраст", "safe-area"):
+            self.assertIn(word, text, word)
 
 
 if __name__ == "__main__":

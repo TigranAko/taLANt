@@ -7,13 +7,26 @@
 <title>Горный заезд — Кавказ</title>
 <style>
   :root{
-    --glass:rgba(9,17,30,.78);
+    --glass:rgba(9,17,30,.94);
+    --panel:rgba(15,29,49,.94);
+    --panel-strong:rgba(11,22,39,.96);
+    --card-top:rgba(22,38,63,.95);
+    --card-bottom:rgba(9,17,32,.97);
+    --muted:#a9bddb;
+    --muted-soft:#9db0cf;
     --edge:rgba(255,255,255,.17);
     --gold:#ffc443;
     --orange:#ff7a2f;
     --deep:#0b1220;
     --tap:44px;
+    --fs-caption:clamp(11px,calc(.35vw + 10px),12.5px);
+    --fs-small:clamp(11.5px,calc(.35vw + 10.5px),13.5px);
+    --fs-desc:clamp(13px,calc(.4vw + 11.8px),14.5px);
+    --fs-btn:clamp(15px,calc(.4vw + 13.8px),16.5px);
+    --fs-title:clamp(15px,calc(.5vw + 13.5px),18px);
   }
+  .ico{width:1em;height:1em;display:inline-block;vertical-align:-.15em;flex:none}
+  .ico svg,.coin svg{width:100%;height:100%;display:block}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   [hidden]{display:none!important}
   .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;
@@ -44,18 +57,16 @@
     font-weight:800;font-size:clamp(15px,1.7vw,20px);letter-spacing:.5px;white-space:nowrap}
   .pill .lbl,.pill .coin,.pill .u{flex:none}
   .hud-side .pill{flex:0 0 auto}
-  .pill .lbl{font-size:9px;letter-spacing:1.7px;color:#9db0cf;font-weight:700}
-  .pill .u{font-size:.72em;color:#a9b8d3;font-weight:700;margin-left:-3px}
+  .pill .lbl{font-size:var(--fs-caption);letter-spacing:1.1px;color:var(--muted);font-weight:700}
+  .pill .u{font-size:var(--fs-caption);color:var(--muted);font-weight:700;margin-left:-3px}
   #dist,#coins,#best{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #goal{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .goal-pill .lbl{color:#ffd9a6}
-  .coin{display:inline-block;width:16px;height:16px;border-radius:50%;
-    background:radial-gradient(circle at 34% 28%,#fff6c4,#ffc93c 52%,#a9690a);
-    border:1px solid #7d4c00;box-shadow:0 0 10px rgba(255,201,60,.55)}
+  .coin{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;color:#ffd24a}
   .icon-btn{pointer-events:auto;width:44px;height:44px;min-width:44px;min-height:44px;border-radius:50%;
     display:inline-flex;align-items:center;justify-content:center;
     border:1px solid var(--edge);background:var(--glass);color:#f3f7ff;
-    font-size:15px;cursor:pointer;
+    font-size:20px;cursor:pointer;
     transition:transform .12s ease,background .12s ease}
   .icon-btn:hover{background:rgba(30,44,74,.8);transform:scale(1.06)}
   .icon-btn:active{transform:scale(.93)}
@@ -70,14 +81,14 @@
     border:1px solid var(--edge);
     box-shadow:0 4px 14px rgba(0,0,0,.24)}
   #fuelWrap.fuel-low{border-color:rgba(255,120,96,.58)}
-  .fuelIco{font-size:16px;filter:saturate(1.2)}
+  .fuelIco{display:inline-flex;font-size:19px;color:#ffd66b}
   .fuelBody{display:flex;flex-direction:column;gap:3px;min-width:0}
   .fuelHead{display:flex;align-items:center;gap:6px;min-width:0}
-  .fuelMeters{font-size:10px;font-weight:800;letter-spacing:.2px;line-height:1;
+  .fuelMeters{font-size:var(--fs-small);font-weight:800;letter-spacing:.2px;line-height:1.1;
     color:#dff1ff;white-space:nowrap;font-variant-numeric:tabular-nums}
-  .fuelWarn{font-size:9.5px;font-weight:800;letter-spacing:.2px;line-height:1.1;
+  .fuelWarn{font-size:var(--fs-caption);font-weight:800;letter-spacing:.2px;line-height:1.15;
     color:#ffd0c2;white-space:nowrap}
-  .canDist{font-size:10px;font-weight:800;letter-spacing:.2px;line-height:1;
+  .canDist{font-size:var(--fs-small);font-weight:800;letter-spacing:.2px;line-height:1.1;
     color:#ffd9a6;white-space:nowrap;font-variant-numeric:tabular-nums}
   .fuelTrack{width:clamp(90px,14vw,150px);height:10px;border-radius:99px;
     background:rgba(255,255,255,.14);overflow:hidden;box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
@@ -96,7 +107,7 @@
     border:1px solid var(--edge);
     box-shadow:0 4px 14px rgba(0,0,0,.24)}
   #speedo #speedVal{font-size:clamp(19px,2.6vw,26px);letter-spacing:-.5px}
-  #speedo .kmh{font-size:9px;letter-spacing:1.6px;color:#c8d6ea;margin-left:4px}
+  #speedo .kmh{font-size:var(--fs-caption);letter-spacing:1.1px;color:#d3e0f2;margin-left:4px}
   .speedTrack{display:block;height:4px;margin-top:5px;border-radius:99px;background:rgba(255,255,255,.13);overflow:hidden}
   .speedTrack b{display:block;height:100%;width:0;border-radius:99px;
     background:linear-gradient(90deg,#65d6c2,#ffd24a 62%,#ff6b45);
@@ -105,27 +116,29 @@
   /* подсказка в полёте */
   #airHint{position:fixed;left:50%;top:calc(62px + env(safe-area-inset-top));z-index:6;
     transform:translate(-50%,-6px);pointer-events:none;display:flex;align-items:center;gap:7px;
-    padding:7px 14px;border-radius:999px;background:rgba(18,36,60,.76);
-    border:1px solid rgba(150,210,255,.34);color:#dff1ff;font-size:11px;font-weight:800;
+    padding:7px 14px;border-radius:999px;background:rgba(16,33,56,.94);
+    border:1px solid rgba(150,210,255,.34);color:#dff1ff;font-size:var(--fs-small);font-weight:800;
     letter-spacing:.35px;white-space:nowrap;opacity:0;
     background-clip:padding-box;box-shadow:0 4px 14px rgba(0,0,0,.26);
     transition:opacity .16s ease,transform .16s ease,border-color .16s,color .16s}
   #airHint.show{opacity:1;transform:translate(-50%,0)}
   #airHint.up{border-color:rgba(255,210,90,.6);color:#ffe9b8}
   #airHint.down{border-color:rgba(140,190,255,.6);color:#dcecff}
-  #airHint .ah-ico{font-size:13px;line-height:1}
+  #airHint .ah-ico{display:inline-flex;font-size:17px;line-height:1;color:#bfe4ff}
 
   /* pedals */
   .pedals{position:fixed;inset:auto 0 calc(18px + env(safe-area-inset-bottom)) 0;z-index:6;
     display:flex;justify-content:space-between;
     padding:0 calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left));pointer-events:none}
-  .pedal{pointer-events:auto;width:clamp(120px,11vw,132px);height:clamp(120px,11vw,132px);min-height:44px;
+  .pedal{pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+    width:clamp(120px,11vw,132px);height:clamp(120px,11vw,132px);min-height:44px;
     border-radius:50%;border:2px solid rgba(255,255,255,.22);color:#fff;
-    font-size:clamp(24px,3.4vw,32px);font-weight:900;cursor:pointer;
+    font-size:clamp(24px,3.4vw,30px);font-weight:900;cursor:pointer;
     background:radial-gradient(circle at 38% 30%,rgba(255,255,255,.28),rgba(255,255,255,.04) 60%),
-               rgba(12,22,40,.74);
+               rgba(12,22,40,.9);
     box-shadow:0 6px 18px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.25);
     transition:transform .08s ease,background .12s ease;touch-action:none;user-select:none}
+  .pedal .pedal-lbl{display:block;font-size:var(--fs-caption);font-weight:800;letter-spacing:.4px;line-height:1;margin-top:2px}
   .pedal.gas{color:#ffe9b8;background:radial-gradient(circle at 38% 30%,rgba(255,210,90,.45),rgba(255,140,30,.12) 62%),rgba(14,26,44,.72)}
   .pedal.brake{color:#cfe2ff}
   .pedal.active{transform:scale(.92)}
@@ -142,8 +155,11 @@
   .overlay.show{opacity:1;pointer-events:none}
   .overlay.show > .card{pointer-events:auto}
   .card{width:min(430px,100%);padding:26px 26px 22px;border-radius:24px;text-align:center;margin:0 auto;
-    background:linear-gradient(180deg,rgba(20,34,58,.88),rgba(9,17,32,.92));
+    background:linear-gradient(180deg,var(--card-top),var(--card-bottom));
     border:1px solid rgba(255,255,255,.13);
+    max-height:calc(100vh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height:calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y:auto;overscroll-behavior:contain;
     box-shadow:0 30px 70px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.12);
     transform:translateY(10px);transition:transform .3s cubic-bezier(.2,1.2,.3,1)}
   .overlay.show .card{transform:none}
@@ -153,53 +169,54 @@
   }
 
   .brand{margin-bottom:6px;line-height:.92}
-  .brand-top{font-size:clamp(28px,5.6vw,41px);font-weight:900;letter-spacing:1.2px;white-space:nowrap;
+  .brand-top{margin:0;font-size:clamp(28px,5.6vw,41px);font-weight:900;letter-spacing:1.2px;white-space:nowrap;
     background:linear-gradient(180deg,#fff6d6,#ffc443 55%,#ff8a2a);
     -webkit-background-clip:text;background-clip:text;color:transparent;
     filter:drop-shadow(0 4px 12px rgba(255,160,40,.35))}
   .brand-sub{font-size:clamp(13px,2.4vw,18px);font-weight:800;letter-spacing:8px;
     color:#9ddcf5;margin-top:4px;padding-left:6px}
-  .tagline{margin:14px 6px 18px;font-size:14px;line-height:1.45;color:#c8d7ee}
+  .tagline{margin:14px 6px 18px;font-size:var(--fs-desc);line-height:1.45;color:#c8d7ee}
 
   .keys{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin:0 0 20px;
-    font-size:12.5px;color:#aebed8;text-align:left}
+    font-size:var(--fs-desc);color:#aebed8;text-align:left}
   .keys div{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:12px;
-    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07)}
-  .keys b{color:#fff;font-weight:800;font-size:13px}
-  .keys span{font-size:11px;color:#93a6c4;letter-spacing:.3px}
+    background:var(--panel);border:1px solid rgba(255,255,255,.07)}
+  .keys b{color:#fff;font-weight:800;font-size:var(--fs-desc)}
+  .keys span{font-size:var(--fs-small);color:var(--muted);letter-spacing:.3px}
 
   .btn{display:block;width:100%;min-height:44px;padding:14px 18px;border-radius:14px;border:0;cursor:pointer;
-    font-family:inherit;font-size:17px;font-weight:900;letter-spacing:.6px;
+    font-family:inherit;font-size:var(--fs-btn);font-weight:900;letter-spacing:.6px;
     transition:transform .1s ease,filter .15s ease}
   .btn.primary{color:#2a1600;background:linear-gradient(180deg,#ffd970,#ffab2e);
     box-shadow:0 10px 24px rgba(255,150,30,.35),inset 0 1px 0 rgba(255,255,255,.6)}
   .btn.primary:hover{filter:brightness(1.06)}
   .btn.primary:active{transform:translateY(2px) scale(.99)}
   .btn.ghost{margin-top:9px;background:rgba(255,255,255,.06);color:#d7e3f5;
-    border:1px solid rgba(255,255,255,.12);font-size:14px;padding:11px 16px}
+    border:1px solid rgba(255,255,255,.12);font-size:var(--fs-btn);padding:11px 16px}
   .btn.ghost:hover{background:rgba(255,255,255,.1)}
-  .btn.danger{color:#2a0b0b;background:linear-gradient(180deg,#ff9b8a,#ff5a4a);font-size:15px;
+  .btn.danger{color:#2a0b0b;background:linear-gradient(180deg,#ff9b8a,#ff5a4a);font-size:var(--fs-btn);
     box-shadow:0 10px 24px rgba(255,90,74,.32),inset 0 1px 0 rgba(255,255,255,.5)}
   .btn.danger:hover{filter:brightness(1.06)}
   .alert-card{max-width:390px;border-color:rgba(255,122,100,.38);
     box-shadow:0 30px 70px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12)}
-  .alert-text{margin:8px 2px 16px;font-size:13px;line-height:1.45;color:#c8d7ee}
+  .alert-text{margin:8px 2px 16px;font-size:var(--fs-desc);line-height:1.45;color:#c8d7ee}
   .alert-actions{display:flex;flex-direction:column;gap:8px}
   .alert-actions .btn{margin:0}
   .continue-card{display:flex;flex-direction:column;gap:5px;flex:none;margin-top:9px;padding:8px 10px;
-    border-radius:14px;background:rgba(255,196,67,.08);border:1px solid rgba(255,196,67,.34);text-align:left}
-  .continue-head{margin:0;font-size:11.5px;line-height:1.35;color:#ffe2a6}
+    border-radius:14px;background:linear-gradient(180deg,rgba(255,196,67,.12),rgba(255,196,67,.06)),var(--panel-strong);
+    border:1px solid rgba(255,196,67,.34);text-align:left}
+  .continue-head{margin:0;font-size:var(--fs-small);line-height:1.35;color:#ffe2a6}
   .continue-head b{color:#ffd66b;font-weight:800}
   #continueMeta{color:#f3f7ff}
-  .continue-note{margin:0;font-size:9px;line-height:1.35;color:#b7c8e0}
+  .continue-note{margin:0;font-size:var(--fs-caption);line-height:1.35;color:#c5d5ec}
   .continue-actions{display:flex;gap:6px;align-items:stretch}
-  .continue-actions .btn{width:auto;min-width:0;min-height:44px;padding:8px 10px;margin:0;font-size:12.5px;white-space:nowrap}
+  .continue-actions .btn{width:auto;min-width:0;min-height:44px;padding:8px 10px;margin:0;font-size:var(--fs-small);white-space:nowrap}
   #continueBtn{flex:none;padding:8px 12px;width:auto}
   #continueNewBtn{flex:1 1 auto;min-width:0;width:auto}
   .portal-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;
     min-height:44px;padding:10px 16px;border-radius:14px; /* min-height:44px */
-    background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);
-    color:#dbe7f7;font-family:inherit;font-size:13px;font-weight:800;letter-spacing:.4px;
+    background:var(--panel);border:1px solid rgba(255,255,255,.16);
+    color:#dbe7f7;font-family:inherit;font-size:var(--fs-small);font-weight:800;letter-spacing:.4px;
     text-decoration:none;cursor:pointer;touch-action:manipulation;
     transition:background .15s,border-color .15s,transform .1s}
   .portal-link:hover{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.3)}
@@ -209,19 +226,21 @@
 
   /* ---------------- главное меню ---------------- */
   .menu-card{width:min(470px,100%);padding:22px 22px 18px;display:flex;flex-direction:column;
-    max-height:calc(100dvh - 36px);max-height:calc(100vh - 36px);min-height:0;overflow:hidden}
+    max-height:calc(100vh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height:calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    min-height:0;overflow:hidden}
   .menu-card > *{flex:0 0 auto}
   #menu.overlay{overflow:hidden}
   #playBtn{flex:none}
-  .menu-tagline{margin:7px 4px 0;font-size:11px;line-height:1.4;color:#9fb2cf}
+  .menu-tagline{margin:7px 4px 0;font-size:var(--fs-small);line-height:1.4;color:#a9bddb}
   .menu-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:13px 0 11px}
   .menu-tab{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:0;padding:10px 6px;
-    border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);
-    color:#c9d7ec;font-family:inherit;font-size:12.5px;font-weight:800;letter-spacing:.2px;
+    border-radius:12px;background:var(--panel);border:1px solid rgba(255,255,255,.1);
+    color:#d3e0f3;font-family:inherit;font-size:clamp(12.5px,calc(.45vw + 11.5px),14.5px);font-weight:800;letter-spacing:.1px;
     cursor:pointer;transition:background .15s,border-color .15s,color .15s}
-  .menu-tab .mt-ico{font-size:14px;line-height:1}
+  .menu-tab .mt-ico{display:inline-flex;align-items:center;font-size:16px;line-height:1}
   .menu-tab:hover{background:rgba(255,255,255,.09)}
-  .menu-tab.active{background:rgba(255,196,67,.14);border-color:rgba(255,196,67,.5);color:#ffd66b}
+  .menu-tab.active{background:linear-gradient(rgba(255,196,67,.14),rgba(255,196,67,.14)),var(--panel);border-color:rgba(255,196,67,.5);color:#ffd66b}
   .menu-panels{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;
     overscroll-behavior:contain;padding-right:2px}
   .menu-panels::-webkit-scrollbar{width:6px}
@@ -230,121 +249,124 @@
   .menu-panel.show{display:block;animation:panelIn .18s ease}
   @keyframes panelIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
   .panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
-    font-size:10.5px;letter-spacing:1.8px;color:#91a5c4;font-weight:800;margin:2px 2px 8px}
-  .panel-sub{font-size:9.5px;letter-spacing:.4px;color:#7f93b3;text-transform:none;font-weight:700}
+    font-size:clamp(12px,calc(.35vw + 11px),13.5px);letter-spacing:1.2px;color:var(--muted);font-weight:800;margin:2px 2px 8px}
+  .panel-sub{font-size:var(--fs-caption);letter-spacing:.3px;color:var(--muted);text-transform:none;font-weight:700}
   .map-card,.car-card{display:flex;align-items:center;gap:12px;padding:11px 12px;
-    border-radius:14px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09)}
+    border-radius:14px;background:var(--panel);border:1px solid rgba(255,255,255,.09)}
   .map-art,.car-art{width:54px;height:54px;flex:none;border-radius:12px;display:grid;place-items:center;
     font-size:25px;background:linear-gradient(160deg,#1c3956,#0f2136);
     border:1px solid rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
   .map-info,.car-info{flex:1;min-width:0;text-align:left}
-  .map-info b,.car-info b{display:block;font-size:15.5px;letter-spacing:.2px}
-  .map-info span,.car-info span{display:block;font-size:10.5px;color:#93a6c4;margin-top:3px;line-height:1.35}
-  .badge{flex:none;font-size:8.5px;font-weight:800;letter-spacing:1px;color:#2a1600;
+  .map-info b,.car-info b{display:block;font-size:var(--fs-title);letter-spacing:.2px}
+  .map-info span,.car-info span{display:block;font-size:var(--fs-desc);color:var(--muted);margin-top:3px;line-height:1.35}
+  .badge{flex:none;font-size:var(--fs-caption);font-weight:800;letter-spacing:.7px;color:#2a1600;
     background:linear-gradient(180deg,#ffd970,#ffab2e);padding:4px 8px;border-radius:999px}
   .car-stats{margin:10px 1px 0;display:flex;flex-direction:column;gap:6px}
-  .car-stat{display:flex;align-items:center;gap:9px;font-size:10.5px;color:#9db0cf}
-  .car-stat>span{width:76px;flex:none;text-align:left;letter-spacing:.3px}
+  .car-stat{display:flex;align-items:center;gap:9px;font-size:var(--fs-small);color:var(--muted)}
+  .car-stat>span{width:86px;flex:none;text-align:left;letter-spacing:.2px}
   .bar{flex:1;height:7px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
   .bar b{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#ffd24a,#ff9c2a);
     box-shadow:0 0 8px rgba(255,180,50,.5)}
   .map-facts{margin:10px 1px 0;display:flex;flex-direction:column;gap:5px}
-  .map-facts div{display:flex;justify-content:space-between;gap:10px;font-size:10.5px;color:#8fa3c0}
-  .map-facts b{color:#c7d6ec;font-weight:700}
+  .map-facts div{display:flex;justify-content:space-between;gap:10px;font-size:var(--fs-desc);color:var(--muted)}
+  .map-facts b{color:#d7e2f3;font-weight:700}
   .car-upg{display:flex;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;border-radius:11px;
-    background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);
-    font-size:9.5px;color:#8fa3c0;letter-spacing:.3px}
+    background:var(--panel);border:1px solid rgba(255,255,255,.08);
+    font-size:var(--fs-small);color:var(--muted);letter-spacing:.2px}
   .car-upg-chips{display:flex;gap:5px;flex:1;flex-wrap:wrap}
-  .car-upg-chips i{font-style:normal;font-size:9.5px;color:#b9c8de;padding:2px 5px;border-radius:6px;
-    background:rgba(255,255,255,.06);white-space:nowrap}
+  .car-upg-chips i{font-style:normal;font-size:var(--fs-caption);color:#d3e0f3;padding:2px 5px;border-radius:6px;
+    background:rgba(255,255,255,.06);white-space:nowrap;display:inline-flex;align-items:center;gap:3px}
   .link-btn{display:inline-flex;align-items:center;justify-content:center;font-family:inherit;
-    min-height:44px;min-width:44px;font-size:10px;font-weight:800;letter-spacing:.4px;color:#ffd66b;
+    min-height:44px;min-width:44px;font-size:clamp(12px,calc(.4vw + 11px),14px);font-weight:800;letter-spacing:.3px;color:#ffd66b;
     background:none;border:0;padding:0 8px;cursor:pointer;white-space:nowrap}
   .link-btn:hover{text-decoration:underline}
-  .upg-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .upg-card{padding:9px 10px;border-radius:13px;background:rgba(255,255,255,.045);
+  .upg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .upg-card{min-width:0;padding:9px 10px;border-radius:13px;background:var(--panel);
     border:1px solid rgba(255,255,255,.09);text-align:left}
   .upg-top{display:flex;align-items:center;gap:7px}
-  .upg-ico{width:25px;height:25px;flex:none;border-radius:8px;display:grid;place-items:center;font-size:13px;
-    background:rgba(255,196,67,.12);border:1px solid rgba(255,196,67,.25)}
-  .upg-top b{font-size:12px;letter-spacing:.2px}
-  .upg-desc{font-size:9.5px;color:#8fa3c0;margin:5px 0 6px;line-height:1.3}
+  .upg-ico{width:30px;height:30px;flex:none;border-radius:8px;display:grid;place-items:center;font-size:16px;
+    background:rgba(255,196,67,.12);border:1px solid rgba(255,196,67,.25);color:#ffd66b}
+  .upg-top b{font-size:var(--fs-small);letter-spacing:.1px;line-height:1.2}
+  .upg-desc{font-size:var(--fs-desc);color:var(--muted);margin:5px 0 6px;line-height:1.3}
+  .upg-effect{display:block;color:#d9e5f6;font-weight:700}
+  .upg-btn .ico{width:1.1em;height:1.1em}
+  .link-btn .ico{width:1.1em;height:1.1em}
   .upg-pips{display:flex;gap:3px}
   .upg-pips i{flex:1;height:5px;border-radius:99px;background:rgba(255,255,255,.11)}
-  .upg-bottom{display:flex;align-items:center;justify-content:space-between;margin-top:7px;gap:5px}
-  .upg-bottom span{font-size:9px;color:#8fa3c0;letter-spacing:.5px;white-space:nowrap}
-  .upg-btn{display:inline-flex;align-items:center;justify-content:center;
-    font-family:inherit;font-size:10px;font-weight:800;letter-spacing:.4px;color:#2a1600;
+  .upg-bottom{display:flex;align-items:center;justify-content:space-between;margin-top:7px;gap:4px;min-width:0}
+  .upg-bottom span{font-size:var(--fs-caption);color:var(--muted);letter-spacing:.1px;white-space:nowrap;min-width:0}
+  .upg-btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;
+    font-family:inherit;font-size:clamp(12.5px,calc(.35vw + 11.5px),14px);font-weight:800;letter-spacing:.2px;color:#2a1600;
     min-height:44px;min-width:44px;background:linear-gradient(180deg,#ffd970,#ffab2e);
     border:1px solid rgba(255,214,110,.65);border-radius:11px;
     padding:6px 10px;cursor:pointer;white-space:nowrap;transition:filter .12s,transform .1s}
   .upg-btn:hover:not(:disabled){filter:brightness(1.08)}
   .upg-btn:active:not(:disabled){transform:translateY(1px)}
-  .upg-btn:disabled{color:#8395b0;background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12);cursor:default;opacity:.8}
+  .upg-btn:disabled{color:var(--muted);background:var(--panel-strong);border-color:rgba(255,255,255,.12);cursor:default;opacity:.9}
   .upg-btn.poor{color:#ffd2c2;background:rgba(255,120,80,.14);border-color:rgba(255,120,80,.32)}
   .upg-pips i.on{background:linear-gradient(90deg,#ffd24a,#ff9c2a);box-shadow:0 0 6px rgba(255,180,50,.45)}
 
   /* выбор карты / машины */
   .pick-list{display:flex;flex-direction:column;gap:6px}
   .pick-card{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:7px 9px;border-radius:12px;
-    background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);color:inherit;
+    background:var(--panel);border:1px solid rgba(255,255,255,.09);color:inherit;
     font-family:inherit;text-align:left;cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
   .pick-card:hover{background:rgba(255,255,255,.075)}
   .pick-card:active{transform:scale(.995)}
-  .pick-card.selected{background:rgba(255,196,67,.10);border-color:rgba(255,196,67,.48);
+  .pick-card.selected{background:linear-gradient(rgba(255,196,67,.12),rgba(255,196,67,.12)),var(--panel);border-color:rgba(255,196,67,.48);
     box-shadow:0 0 0 1px rgba(255,196,67,.10) inset}
-  .pick-art{width:40px;height:40px;flex:none;border-radius:10px;display:grid;place-items:center;
-    font-size:21px;background:linear-gradient(160deg,#1c3956,#0f2136);
+  .pick-art{width:46px;height:46px;flex:none;border-radius:10px;display:grid;place-items:center;
+    font-size:24px;background:linear-gradient(160deg,#1c3956,#0f2136);
     border:1px solid rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
   .pick-info{flex:1;min-width:0}
-  .pick-info b{display:block;font-size:13.5px;letter-spacing:.2px}
-  .pick-info span{display:block;font-size:9.5px;color:#93a6c4;margin-top:2px;line-height:1.3;
+  .pick-info b{display:block;font-size:var(--fs-title);letter-spacing:.2px}
+  .pick-info span{display:block;font-size:var(--fs-desc);color:var(--muted);margin-top:2px;line-height:1.3;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .pick-rec{display:block;font-style:normal;font-size:9px;font-weight:700;color:#ffd66b;margin-top:2px;
+  .pick-rec{display:block;font-style:normal;font-size:var(--fs-caption);font-weight:700;color:#ffd66b;margin-top:2px;
     letter-spacing:.2px}
-  .pick-badge{flex:none;font-size:8px;font-weight:800;letter-spacing:.7px;padding:3px 7px;border-radius:999px;
-    color:#9db0cf;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12)}
+  .pick-badge{flex:none;font-size:var(--fs-caption);font-weight:800;letter-spacing:.5px;padding:4px 8px;border-radius:999px;
+    color:var(--muted);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12)}
   .pick-card.selected .pick-badge{color:#2a1600;background:linear-gradient(180deg,#ffd970,#ffab2e);
     border-color:transparent}
-  .upg-wallet{display:flex;align-items:center;gap:7px;font-size:10px;color:#9fb2cf;
-    margin:0 2px 8px;padding:6px 9px;border-radius:9px;background:rgba(255,255,255,.04);
+  .upg-wallet{display:flex;align-items:center;gap:7px;font-size:var(--fs-small);color:var(--muted);
+    margin:0 2px 8px;padding:6px 9px;border-radius:9px;background:var(--panel);
     border:1px solid rgba(255,255,255,.08)}
-  .upg-wallet b{font-size:12px;color:#ffd66b}
-  .upg-wallet .coin{width:13px;height:13px;flex:none}
+  .upg-wallet b{font-size:var(--fs-desc);color:#ffd66b}
+  .upg-wallet .coin{width:15px;height:15px;flex:none}
   .upg-wallet.flash{animation:walletFlash .4s ease}
-  @keyframes walletFlash{0%,100%{background:rgba(255,255,255,.04)}50%{background:rgba(255,120,80,.24)}}
-  .panel-note{margin-top:9px;font-size:9.5px;line-height:1.35;color:#7f93b3;text-align:left}
-  .menu-hint{margin:12px 2px 0;font-size:9.5px;letter-spacing:.3px;color:#7f93b3;line-height:1.5}
-  .menu-hint b{color:#a9bddb;font-weight:700}
+  @keyframes walletFlash{0%,100%{background:var(--panel)}50%{background:rgba(255,120,80,.24)}}
+  .panel-note{margin-top:9px;font-size:var(--fs-desc);line-height:1.4;color:var(--muted);text-align:left}
+  .menu-hint{margin:12px 2px 0;font-size:var(--fs-small);letter-spacing:.2px;color:var(--muted);line-height:1.45}
+  .menu-hint b{color:#d3e0f3;font-weight:700}
 
-  .bestline{margin-top:14px;font-size:12.5px;letter-spacing:1px;color:#93a6c4}
-  .bestline b{color:var(--gold);font-size:15px}
-  .bestline.sub{margin-top:4px;font-size:10.5px;letter-spacing:.6px;color:#7f93b3}
-  .bestline.sub b{font-size:12.5px;color:#b9cce4}
-  .crash-tip{margin:10px 4px 2px;font-size:11.5px;line-height:1.45;color:#a9c0e0;min-height:32px}
+  .bestline{margin-top:14px;font-size:var(--fs-desc);letter-spacing:.6px;color:var(--muted)}
+  .bestline b{color:var(--gold);font-size:var(--fs-title)}
+  .bestline.sub{margin-top:4px;font-size:var(--fs-small);letter-spacing:.4px;color:var(--muted)}
+  .bestline.sub b{font-size:var(--fs-desc);color:#d3e0f3}
+  .crash-tip{margin:10px 4px 2px;font-size:var(--fs-desc);line-height:1.45;color:#c5d7ee;min-height:32px}
   .record-badge{display:inline-flex;align-items:center;gap:8px;margin:4px 0 4px;padding:5px 12px;
-    border-radius:999px;background:linear-gradient(180deg,rgba(255,214,110,.24),rgba(255,150,40,.16));
-    border:1px solid rgba(255,214,110,.62);color:#ffe7a8;font-size:12px;font-weight:800;letter-spacing:.4px;
+    border-radius:999px;background:linear-gradient(180deg,rgba(255,214,110,.24),rgba(255,150,40,.16)),var(--panel);
+    border:1px solid rgba(255,214,110,.62);color:#ffe7a8;font-size:var(--fs-desc);font-weight:800;letter-spacing:.4px;
     box-shadow:0 0 18px rgba(255,180,60,.18)}
-  .record-badge b{color:#fff3c9;font-size:13px}
-  .coins-line{margin:6px 0 0;font-size:11.5px;line-height:1.35;color:#cfe0f5}
+  .record-badge b{color:#fff3c9;font-size:var(--fs-desc)}
+  .coins-line{margin:6px 0 0;font-size:var(--fs-desc);line-height:1.35;color:#d7e5f7}
   .coins-line b{color:#ffd66b;font-weight:800}
   .over-actions{display:flex;flex-direction:column;gap:0}
   .portal-link.over-portal{display:inline-flex;margin:8px auto 0;padding:6px 12px;min-height:44px;
-    font-size:11px;font-weight:700;background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.1);color:#b9cce4}
+    font-size:var(--fs-caption);font-weight:700;background:var(--panel);border-color:rgba(255,255,255,.1);color:#cddcf0}
   .menu-links{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px}
-  .menu-links .link-btn{flex:0 0 auto;padding:0 6px;font-size:10px}
+  .menu-links .link-btn{flex:0 0 auto;padding:0 6px;font-size:clamp(12px,calc(.4vw + 11px),14px)}
   .menu-divider{width:1px;height:16px;flex:none;background:rgba(255,255,255,.18)}
-  .menu-sound-btn{color:#9fb2cf}
+  .menu-sound-btn{color:var(--muted)}
   .menu-sound-btn:hover{color:#dbe7f7}
-  .reset-link{display:inline-flex;align-items:center;margin:0;font-size:10px;color:#ff9b8a}
+  .reset-link{display:inline-flex;align-items:center;margin:0;font-size:clamp(12px,calc(.4vw + 11px),14px);color:#ff9b8a}
   .reset-link:hover{color:#ffd0c7}
 
   .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 6px}
-  .stat{padding:11px 8px 10px;border-radius:14px;background:rgba(255,255,255,.05);
+  .stat{padding:11px 8px 10px;border-radius:14px;background:var(--panel);
     border:1px solid rgba(255,255,255,.08)}
   .stat span{display:block;font-size:clamp(21px,4.2vw,28px);font-weight:900;color:#ffd466;line-height:1}
-  .stat small{display:block;margin-top:5px;font-size:9.5px;letter-spacing:1.3px;color:#93a6c4}
+  .stat small{display:block;margin-top:5px;font-size:var(--fs-caption);letter-spacing:1px;color:var(--muted)}
   .over-title{font-size:clamp(23px,4.4vw,30px);font-weight:900;letter-spacing:.4px;margin:2px 0 2px}
 
   @media (max-width:640px){
@@ -354,21 +376,21 @@
     .hud-side{gap:6px;flex-wrap:wrap;min-width:0}
     .hud-side.right{justify-content:flex-start}
     .pill{padding:6px 10px;font-size:14px;gap:5px}
-    .pill .lbl{font-size:8px;letter-spacing:1.1px}
-    .goal-pill .lbl,.best-pill .lbl{letter-spacing:.8px}
+    .pill .lbl{font-size:11px;letter-spacing:.7px}
+    .goal-pill .lbl,.best-pill .lbl{letter-spacing:.5px}
     .best-pill .u{display:none}
-    .icon-btn{width:44px;height:44px;font-size:14px}
-    .coin{width:13px;height:13px}
+    .icon-btn{width:44px;height:44px;font-size:20px}
+    .coin{width:14px;height:14px}
     #fuelWrap{left:calc(12px + env(safe-area-inset-left));bottom:calc(150px + env(safe-area-inset-bottom));padding:6px 11px 6px 8px;gap:7px}
     .fuelHead{gap:5px}
-    .fuelMeters{font-size:9.5px}
-    .fuelWarn{font-size:9px}
-    .canDist{font-size:9.5px}
+    .fuelMeters{font-size:var(--fs-small)}
+    .fuelWarn{font-size:var(--fs-caption)}
+    .canDist{font-size:var(--fs-small)}
     #speedo{right:calc(12px + env(safe-area-inset-right));bottom:calc(150px + env(safe-area-inset-bottom));min-width:88px;padding:6px 11px 7px}
     #speedo #speedVal{font-size:20px}
     .fuelTrack{width:82px;height:9px}
     #airHint{top:calc(88px + env(safe-area-inset-top));max-width:calc(100vw - 24px);
-      white-space:normal;text-align:center;font-size:10px;padding:6px 10px}
+      white-space:normal;text-align:center;font-size:var(--fs-small);padding:6px 10px}
   }
   @media (max-width:560px){
     .overlay{padding:calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
@@ -378,18 +400,20 @@
     .card{padding:22px 18px 18px}
     .pedals{padding:0 calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left))}
     .menu-card{padding:14px 12px 12px;min-height:0;
+      max-height:calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
     .menu-tagline,.menu-hint{display:none}
+    .menu-hint.touch-hint{display:block;margin:4px 2px 0;font-size:var(--fs-caption);line-height:1.3;text-align:center}
     .menu-tabs{gap:6px;margin:8px 0 6px}
-    .menu-tab{font-size:11.5px;padding:9px 4px;gap:5px}
-    .menu-tab .mt-ico{font-size:13px}
+    .menu-tab{font-size:clamp(11px,3.2vw,13px);padding:9px 4px;gap:5px}
+    .menu-tab .mt-ico{font-size:16px}
     .menu-panels{min-height:152px}
     .brand-top{font-size:clamp(26px,8vw,34px)}
     #playBtn{padding:11px 14px;min-height:44px}
     .continue-card{padding:5px 8px;gap:3px;margin-top:4px}
-    .continue-head{font-size:10px;line-height:1.25}
-    .continue-note{font-size:8px;line-height:1.2}
-    .continue-actions .btn{font-size:11px;padding:4px 8px;min-height:44px}
+    .continue-head{font-size:var(--fs-caption);line-height:1.25}
+    .continue-note{font-size:var(--fs-caption);line-height:1.25}
+    .continue-actions .btn{font-size:var(--fs-btn);padding:4px 8px;min-height:44px}
     .bestline{margin-top:6px}
     .menu-links{margin-top:4px}
     .menu-card .portal-link{margin-top:8px;padding:8px 14px;min-height:44px}
@@ -397,16 +421,15 @@
     .map-facts{gap:4px}
     .upg-grid{gap:6px}
     .upg-card{padding:8px}
-    .upg-desc{display:none}
     .upg-pips{margin-top:4px}
   }
   @media (max-width:360px){
-    .menu-tab{font-size:10.5px;gap:3px;padding:8px 2px}
-    .menu-tab .mt-ico{font-size:12px}
+    .menu-tab{font-size:11px;gap:3px;padding:8px 2px}
+    .menu-tab .mt-ico{font-size:16px}
     #hud{padding-right:calc(110px + env(safe-area-inset-right))}
     .hud-side{gap:4px}
     .pill{padding:5px 7px;font-size:12px;gap:4px}
-    .pill .lbl{font-size:7px;letter-spacing:.5px}
+    .pill .lbl{font-size:11px;letter-spacing:.2px}
   }
   /* низкий портрет с сохранённым заездом: карточка и все действия помещаются */
   @media (max-width:560px) and (max-height:620px){
@@ -415,8 +438,9 @@
     body.has-checkpoint .menu-tabs{margin:3px 0}
     body.has-checkpoint .menu-panels{min-height:150px}
     body.has-checkpoint .menu-card .bestline{display:none}
+    body.has-checkpoint .menu-hint.touch-hint{display:none}
     body.has-checkpoint .continue-card{padding:4px 6px;gap:2px;margin-top:3px}
-    body.has-checkpoint .continue-note{font-size:7.5px;line-height:1.15}
+    body.has-checkpoint .continue-note{font-size:var(--fs-caption);line-height:1.15}
     body.has-checkpoint .menu-links{margin-top:2px}
     body.has-checkpoint .menu-card .portal-link{margin-top:4px}
   }
@@ -429,8 +453,10 @@
     #menu.overlay{align-items:center}
     #menu .menu-card{
       width:min(820px,100%);
-      height:min(560px,calc(100dvh - 24px));
-      max-height:calc(100dvh - 24px);
+      height:min(560px,calc(100vh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+      height:min(560px,calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+      max-height:calc(100vh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       padding:20px 24px 18px;
       display:grid;
       grid-template-columns:minmax(200px,250px) minmax(0,1fr);
@@ -458,10 +484,11 @@
     #menu .menu-tagline{display:none}
     #playBtn{grid-area:play;padding:12px 16px}
     #continueCard{grid-area:continue;margin:0;padding:6px 8px;gap:4px}
-    #continueCard .continue-head{font-size:10px;line-height:1.25}
-    #continueCard .continue-note{font-size:8px;line-height:1.25}
-    #continueCard .continue-actions .btn{font-size:10.5px;padding:5px 6px;min-height:44px}
-    #menu .menu-hint{grid-area:hint;margin:0;font-size:9px;line-height:1.4}
+    #continueCard .continue-head{font-size:var(--fs-caption);line-height:1.25}
+    #continueCard .continue-note{font-size:var(--fs-caption);line-height:1.25}
+    #continueCard .continue-actions{flex-wrap:wrap}
+    #continueCard .continue-actions .btn{font-size:var(--fs-btn);padding:5px 8px;min-height:44px}
+    #menu .menu-hint{grid-area:hint;margin:0;font-size:var(--fs-small);line-height:1.4}
     #menu .menu-card .bestline{grid-area:best;margin:0;text-align:center}
     #menu .menu-links{grid-area:links;margin:0;justify-content:center}
     #menu .menu-card .portal-link{grid-area:portal;margin:0;align-self:end;justify-self:center}
@@ -474,16 +501,19 @@
     #menu{overflow:hidden}
     #menu .menu-card{
       width:min(780px,100%);
+      height:calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      max-height:calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       padding:10px 14px;
       display:grid;
       grid-template-columns:minmax(140px,200px) minmax(0,1fr);
-      grid-template-rows:auto auto auto auto auto auto 1fr auto;
+      grid-template-rows:auto auto auto auto auto auto auto 1fr auto;
       grid-template-areas:
         "brand tabs"
         "account panels"
         "play panels"
+        "hint panels"
         "continue continue"
         "best panels"
         "links panels"
@@ -495,8 +525,9 @@
     }
     #menu .brand{grid-area:brand;margin:0;text-align:center}
     #menu .brand-top{font-size:19px;letter-spacing:.3px}
-    #menu .brand-sub{font-size:9.5px;letter-spacing:4px;margin-top:2px}
-    #menu .menu-tagline,#menu .menu-hint{display:none}
+    #menu .brand-sub{font-size:11px;letter-spacing:4px;margin-top:2px}
+    #menu .menu-tagline{display:none}
+    #menu .menu-hint{grid-area:hint;margin:0;font-size:11px;line-height:1.25;text-align:center}
     #menu .menu-card .account-slot{grid-area:account;display:flex;justify-content:center}
     #menu .menu-tabs{grid-area:tabs;margin:0;gap:6px}
     #menu .menu-tab{padding:8px 4px;min-height:44px;font-size:11.5px}
@@ -506,47 +537,64 @@
     #menu .pick-art{width:40px;height:40px;font-size:20px}
     #menu .car-stats{margin-top:5px;gap:2px}
     #menu .car-upg{display:none}
-    #menu .panel-note{margin-top:4px;font-size:9px}
-    #playBtn{grid-area:play;padding:10px 14px;font-size:15px}
+    #menu .panel-note{margin-top:4px;font-size:var(--fs-caption)}
+    #playBtn{grid-area:play;padding:10px 14px;font-size:var(--fs-btn)}
     #continueCard{grid-area:continue;margin:0;padding:4px 8px;gap:1px 10px;
       display:grid;grid-template-columns:minmax(0,1fr) auto;
       grid-template-areas:"head actions" "note actions";align-items:center}
-    #continueCard .continue-head{grid-area:head;font-size:10px;line-height:1.2}
-    #continueCard .continue-note{grid-area:note;font-size:8px;line-height:1.2}
+    #continueCard .continue-head{grid-area:head;font-size:var(--fs-caption);line-height:1.2}
+    #continueCard .continue-note{grid-area:note;font-size:var(--fs-caption);line-height:1.2}
     #continueCard .continue-actions{grid-area:actions;flex-direction:row;gap:4px;flex-wrap:nowrap}
-    #continueCard .continue-actions .btn{font-size:11px;padding:4px 8px;min-height:44px}
+    #continueCard .continue-actions .btn{font-size:var(--fs-btn);padding:4px 8px;min-height:44px}
     #menu .menu-card .bestline{grid-area:best;margin:2px 0 0;text-align:center;font-size:11px}
     #menu .menu-links{grid-area:links;margin:0;gap:2px;justify-content:center;flex-wrap:nowrap}
-    #menu .menu-links .link-btn{font-size:8.5px;padding:0 3px}
+    #menu .menu-links .link-btn{font-size:var(--fs-caption);padding:0 3px}
     #menu .menu-card .portal-link{grid-area:portal;margin:0;align-self:end;justify-self:center;padding:8px 12px;min-height:44px;font-size:12px}
     /* экран аварии и пауза помещаются целиком */
     #over{overflow-y:auto}
-    #over .card{width:min(620px,100%);max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:12px 18px 10px}
+    #over .card{width:min(620px,100%);
+      max-height:calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      padding:12px 18px 10px}
     #over .over-title{font-size:22px;margin:0}
     #over .stats{grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0 4px}
     #over .stat{padding:6px 4px 5px}
     #over .stat span{font-size:18px}
-    #over .stat small{font-size:8px;margin-top:3px;letter-spacing:.6px}
-    #over .crash-tip{margin:6px 2px 2px;min-height:0;font-size:10.5px;line-height:1.35}
-    #over .bestline{margin-top:4px;font-size:11px}
+    #over .stat small{font-size:var(--fs-caption);margin-top:3px;letter-spacing:.4px}
+    #over .crash-tip{margin:6px 2px 2px;min-height:0;font-size:var(--fs-desc);line-height:1.35}
+    #over .bestline{margin-top:4px;font-size:var(--fs-small)}
     #over .bestline.sub{margin-top:2px}
-    #over .record-badge{margin:2px 0 2px;padding:3px 10px;font-size:10.5px}
-    #over .record-badge b{font-size:11.5px}
-    #over .coins-line{margin:3px 0 0;font-size:10.5px}
+    #over .record-badge{margin:2px 0 2px;padding:3px 10px;font-size:var(--fs-small)}
+    #over .record-badge b{font-size:var(--fs-desc)}
+    #over .coins-line{margin:3px 0 0;font-size:var(--fs-small)}
     #over .over-actions{flex-direction:row;gap:8px;margin-top:6px}
-    #over .over-actions .btn{flex:1;margin-top:0;padding:8px 10px;font-size:13px;min-height:44px}
+    #over .over-actions .btn{flex:1;margin-top:0;padding:8px 10px;font-size:var(--fs-btn);min-height:44px}
     #over #againBtn{order:2;flex:1.15}
     #over #overActionBtn{order:1}
-    #over .portal-link.over-portal{margin-top:4px;padding:4px 10px;font-size:10.5px}
-    #paused .card{max-width:420px!important;max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:12px 18px}
-    #paused .card .tagline{margin:4px 0 10px;font-size:11px}
+    #over .portal-link.over-portal{margin-top:4px;padding:4px 10px;font-size:var(--fs-caption)}
+    #paused .card{max-width:420px!important;
+      max-height:calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      padding:12px 18px}
+    #paused .card .tagline{margin:4px 0 10px;font-size:var(--fs-desc)}
     #paused .btn.ghost{margin-top:6px;padding:9px 14px}
     #paused .portal-link.full{margin-top:6px;padding:8px 12px}
-    #resetDialog .card{padding:12px 18px;max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto}
+    #resetDialog .card{padding:12px 18px;overflow-y:auto;
+      max-height:calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
     #resetDialog .over-title{font-size:20px}
-    #resetDialog .alert-text{margin:4px 2px 10px;font-size:11.5px;line-height:1.35}
+    #resetDialog .alert-text{margin:4px 2px 10px;font-size:var(--fs-desc);line-height:1.35}
     #resetDialog .alert-actions{flex-direction:row}
-    #resetDialog .alert-actions .btn{flex:1;min-height:44px;padding:8px 10px;font-size:13px}
+    #resetDialog .alert-actions .btn{flex:1;min-height:44px;padding:8px 10px;font-size:var(--fs-btn)}
+  }
+  @media (min-width:700px) and (orientation:landscape){
+    .pedals{padding:0 calc(28px + env(safe-area-inset-right)) 0 calc(28px + env(safe-area-inset-left))}
+  }
+  .menu-hint.keys-hint{display:none}
+  .menu-hint.touch-hint{display:block}
+  @media (pointer:fine){
+    .menu-hint.keys-hint{display:block}
+    .menu-hint.touch-hint{display:none}
   }
   @media (prefers-reduced-motion:reduce){
     *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;
@@ -555,51 +603,51 @@
 </style>
 </head>
 <body class="menu-open">
-<canvas id="c" tabindex="-1"></canvas>
+<canvas id="c" tabindex="-1" aria-hidden="true"></canvas>
 <div class="vignette" aria-hidden="true"></div>
 
 <div id="hud">
   <div class="hud-side left">
-    <div class="pill"><span class="lbl">ДИСТАНЦИЯ</span><span id="dist">0</span><span class="u">м</span></div>
-    <div class="pill"><i class="coin"></i><span id="coins" aria-live="polite">0</span></div>
+    <div class="pill" role="group" aria-label="Дистанция"><span class="lbl">ДИСТАНЦИЯ</span><span id="dist">0</span><span class="u">м</span></div>
+    <div class="pill" role="group" aria-label="Монеты за заезд"><span class="coin" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.2l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5z" fill="currentColor" stroke="none"/></svg></span><span id="coins">0</span></div>
   </div>
   <div class="hud-side right">
-    <div class="pill goal-pill"><span class="lbl">ЦЕЛЬ</span><span id="goal">10 000</span><span class="u">м</span></div>
-    <div class="pill best-pill"><span class="lbl">РЕКОРД</span><span id="best">0</span><span class="u">м</span></div>
+    <div class="pill goal-pill" role="group" aria-label="Цель карты"><span class="lbl">ЦЕЛЬ</span><span id="goal">10 000</span><span class="u">м</span></div>
+    <div class="pill best-pill" role="group" aria-label="Рекорд карты"><span class="lbl">РЕКОРД</span><span id="best">0</span><span class="u">м</span></div>
   </div>
 </div>
 <div class="hud-actions">
-  <button type="button" class="icon-btn" id="soundBtn" title="Звук" aria-label="Включить или выключить звук" aria-pressed="false">🔊</button>
-  <button type="button" class="icon-btn" id="pauseBtn" title="Пауза" aria-label="Пауза" disabled>❚❚</button>
+  <button type="button" class="icon-btn" id="soundBtn" title="Выключить звук" aria-label="Звук" aria-pressed="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+  <button type="button" class="icon-btn" id="pauseBtn" title="Пауза" aria-label="Пауза" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/></svg></button>
 </div>
 
-<div id="fuelWrap"><span class="fuelIco" aria-hidden="true">⛽</span><div class="fuelBody"><div class="fuelHead"><div class="fuelTrack" id="fuelMeter" role="meter" aria-label="Топливо" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" aria-valuetext="Запас хода"><div class="fuelFill tier-green" id="fuelFill"></div></div><span class="fuelMeters" id="fuelMeters">— м</span></div><span class="fuelWarn" id="fuelWarn" hidden><span class="fw-ico" aria-hidden="true">⚠</span> Мало топлива</span><span class="canDist" id="canDist">до канистры —</span></div></div>
+<div id="fuelWrap"><span class="fuelIco" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h14"/><path d="M15 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3"/><rect x="8" y="7" width="4" height="5" rx="1"/></svg></span><div class="fuelBody"><div class="fuelHead"><div class="fuelTrack" id="fuelMeter" role="meter" aria-label="Топливо" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" aria-valuetext="Запас хода"><div class="fuelFill tier-green" id="fuelFill"></div></div><span class="fuelMeters" id="fuelMeters">— м</span></div><span class="fuelWarn" id="fuelWarn" hidden><span class="fw-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 20h18.4z"/><path d="M12 9v5"/><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"/></svg></span> Мало топлива</span><span class="canDist" id="canDist">до канистры —</span></div></div>
 <div id="fuelAnnounce" class="sr-only" role="status" aria-live="polite"></div>
-<div id="speedo"><span id="speedVal">0</span><span class="kmh">КМ/Ч</span><i class="speedTrack"><b id="speedFill"></b></i></div>
-<div id="airHint" role="status" aria-live="polite"><span class="ah-ico">✈</span><span id="airHintText">В полёте: газ — нос вверх, тормоз — нос вниз</span></div>
+<div id="speedo" role="group" aria-label="Скорость"><span id="speedVal">0</span><span class="kmh">КМ/Ч</span><i class="speedTrack"><b id="speedFill"></b></i></div>
+<div id="airHint" role="status" aria-live="polite" hidden aria-hidden="true"><span class="ah-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4.5-4.5"/></svg></span><span id="airHintText">В полёте: газ — нос вверх, тормоз — нос вниз</span></div>
 
 <div class="pedals" id="pedals">
-  <button type="button" class="pedal brake" id="brakeBtn" aria-label="Тормоз">◀</button>
-  <button type="button" class="pedal gas" id="gasBtn" aria-label="Газ">▶</button>
+  <button type="button" class="pedal brake" id="brakeBtn" aria-label="Тормоз"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 7 12l8 7"/><path d="M7 12h11"/></svg><span class="pedal-lbl">Тормоз</span></button>
+  <button type="button" class="pedal gas" id="gasBtn" aria-label="Газ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 8 7-8 7"/><path d="M17 12H6"/></svg><span class="pedal-lbl">Газ</span></button>
 </div>
 
 <div class="overlay show" id="menu" role="dialog" aria-modal="true" aria-label="Главное меню">
   <div class="card menu-card">
     <div class="brand">
-      <div class="brand-top">ГОРНЫЙ ЗАЕЗД</div>
+      <h1 class="brand-top">ГОРНЫЙ ЗАЕЗД</h1>
       <div class="brand-sub" id="brandMap">КАВКАЗ</div>
     </div>
     <p class="tagline menu-tagline">Собственный аркадный заезд по бескрайним холмам: газ, баланс, монеты и полный бак.</p>
     <div class="account-slot" data-account-widget></div>
 
     <div class="menu-tabs" id="menuTabs" role="tablist" aria-label="Разделы меню">
-      <button type="button" class="menu-tab" id="tabMap" role="tab" aria-selected="false" aria-controls="panelMap" tabindex="-1" data-panel="Map"><span class="mt-ico">🗺</span>Карта</button>
-      <button type="button" class="menu-tab active" id="tabCar" role="tab" aria-selected="true" aria-controls="panelCar" tabindex="0" data-panel="Car"><span class="mt-ico">🚙</span>Машина</button>
-      <button type="button" class="menu-tab" id="tabUpgrade" role="tab" aria-selected="false" aria-controls="panelUpgrade" tabindex="-1" data-panel="Upgrade"><span class="mt-ico">🛠</span>Улучшения</button>
+      <button type="button" class="menu-tab" id="tabMap" role="tab" aria-selected="false" aria-controls="panelMap" tabindex="-1" data-panel="Map"><span class="mt-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2 6-2.5v13L15 19l-6-2-6 2.5z"/><path d="M9 4v13M15 6v13"/></svg></span>Карта</button>
+      <button type="button" class="menu-tab active" id="tabCar" role="tab" aria-selected="true" aria-controls="panelCar" tabindex="0" data-panel="Car"><span class="mt-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15.5l1.8-5A2 2 0 0 1 6.7 9h7.6a2 2 0 0 1 1.7 1l1.5 2.6 2.1.7A2 2 0 0 1 21 15.2V18h-3"/><path d="M3 18v-2.5h11"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>Машина</button>
+      <button type="button" class="menu-tab" id="tabUpgrade" role="tab" aria-selected="false" aria-controls="panelUpgrade" tabindex="-1" data-panel="Upgrade"><span class="mt-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg></span>Улучшения</button>
     </div>
 
     <div class="menu-panels">
-      <section class="menu-panel" id="panelMap" role="tabpanel" aria-labelledby="tabMap">
+      <section class="menu-panel" id="panelMap" role="tabpanel" aria-labelledby="tabMap" hidden>
         <div class="panel-head"><span>ВЫБОР КАРТЫ</span><span class="panel-sub" id="mapCount">4 карты</span></div>
         <div class="pick-list" id="mapList"></div>
         <div class="map-facts" id="mapFacts"></div>
@@ -618,15 +666,16 @@
         <div class="panel-note" id="carNote"></div>
       </section>
 
-      <section class="menu-panel" id="panelUpgrade" role="tabpanel" aria-labelledby="tabUpgrade">
+      <section class="menu-panel" id="panelUpgrade" role="tabpanel" aria-labelledby="tabUpgrade" hidden>
         <div class="panel-head"><span>УЛУЧШЕНИЯ</span><span class="panel-sub" id="upgCarName">Пикап «Кавказ»</span></div>
-        <div class="upg-wallet" id="upgWalletWrap">В кошельке: <b id="upgWallet">0</b><i class="coin"></i></div>
+        <div class="upg-wallet" id="upgWalletWrap">В кошельке: <b id="upgWallet">0</b><span class="coin" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.2l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5z" fill="currentColor" stroke="none"/></svg></span></div>
         <div class="upg-grid" id="upgGrid"></div>
-        <div class="panel-note" id="upgNote">Улучшения покупаются за монеты и сохраняются для каждой машины.</div>
+        <div class="panel-note" id="upgNote" role="status" aria-live="polite" aria-atomic="true">Улучшения покупаются за монеты и сохраняются для каждой машины.</div>
       </section>
     </div>
 
-    <div class="menu-hint"><b>→</b> газ · <b>←</b> тормоз / задний ход · в полёте — наклон · <b>P</b> пауза · <b>R</b> заново</div>
+    <div class="menu-hint keys-hint"><b>→</b> газ · <b>←</b> тормоз / задний ход · в полёте — наклон · <b>P</b> пауза · <b>R</b> заново</div>
+    <div class="menu-hint touch-hint">Газ и тормоз — педалями внизу; в полёте газ и тормоз наклоняют машину.</div>
     <button type="button" class="btn primary" id="playBtn" data-autofocus>Поехали!</button>
     <section class="continue-card" id="continueCard" aria-label="Сохранённый заезд" hidden>
       <p class="continue-head"><b>Сохранённый заезд:</b> <span id="continueMeta"></span></p>
@@ -638,7 +687,7 @@
     </section>
     <div class="bestline">Рекорд карты: <b id="menuBest">0</b> м</div>
     <div class="menu-links">
-      <button type="button" class="link-btn menu-sound-btn" id="menuSoundBtn" aria-pressed="false">🔊 Звук вкл</button>
+      <button type="button" class="link-btn menu-sound-btn" id="menuSoundBtn" aria-label="Звук" aria-pressed="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg> Звук вкл</button>
       <span class="menu-divider" aria-hidden="true"></span>
       <button type="button" class="link-btn reset-link" id="resetProgress">Сбросить прогресс</button>
     </div>
@@ -735,6 +784,35 @@
     return g;
   }
 
+  /* ======================= SVG-иконки (инлайн, без внешних файлов) ======================= */
+  const ICONS = {
+    soundOn: '<path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/>',
+    soundOff: '<path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" stroke="none"/><path d="m16 9 5 6M21 9l-5 6"/>',
+    pause: '<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
+    fuel: '<path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h14"/><path d="M15 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3"/><rect x="8" y="7" width="4" height="5" rx="1"/>',
+    coin: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5z" fill="currentColor" stroke="none"/>',
+    tabMap: '<path d="M3 6.5 9 4l6 2 6-2.5v13L15 19l-6-2-6 2.5z"/><path d="M9 4v13M15 6v13"/>',
+    tabCar: '<path d="M3 15.5l1.8-5A2 2 0 0 1 6.7 9h7.6a2 2 0 0 1 1.7 1l1.5 2.6 2.1.7A2 2 0 0 1 21 15.2V18h-3"/><path d="M3 18v-2.5h11"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+    tabUpgrade: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/>',
+    mapCaucasus: '<circle cx="17.5" cy="6.5" r="2"/><path d="M2.5 19 9 8l4 6 2.5-3L20 19z"/><path d="m7.4 11 1.6 1.8 1.4-1.4"/>',
+    mapDunes: '<circle cx="17.5" cy="6" r="2.2"/><path d="M2 18c3-4.5 6-4.5 9-1.5 2.6-3 6.4-4.3 11-1.2"/><path d="M6 13v-3m0 0c-1.6 0-2.3 1-2.3 2.2M6 10c1.6 0 2.3 1 2.3 2.2M16 19v-4m0 0c-1.4 0-2 1-2 2M16 15c1.4 0 2 1 2 2"/>',
+    mapAlps: '<path d="M2 20 8.5 7l3.5 6 2-3L21 20z"/><path d="m6.4 11 2.1 1.7 1.8-2M13.1 12.2l1.4 1.2 1.2-1.4"/>',
+    mapCrater: '<circle cx="12" cy="12" r="8.6"/><circle cx="9.3" cy="10" r="1.6"/><circle cx="15" cy="14.5" r="1.2"/><circle cx="13.7" cy="8.3" r=".9"/><path d="M19 3.5v2M18 4.5h2M4.2 18v1.8M3.3 18.9h1.8"/>',
+    carPickup: '<path d="M3 16V9h6l2-3h5l1.5 4H21v6h-3"/><path d="M3 16v-3h11"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/>',
+    carBuggy: '<path d="M4 16.5 6 12l3-1.5h6l2.2 2.5L20 14v3h-3"/><path d="M7 11.5 5.5 8h5l1 2.5"/><path d="M4 17v-2h10"/><circle cx="7.5" cy="17.5" r="2.2"/><circle cx="17" cy="17.5" r="2.2"/>',
+    carTruck: '<path d="M2.5 16V8h9v8"/><path d="M11.5 10h4l3 3h3v3h-3"/><path d="M2.5 14h13"/><circle cx="6.5" cy="17" r="2"/><circle cx="17.5" cy="17" r="2"/>',
+    upgEngine: '<path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/>',
+    upgSusp: '<path d="M7 3h10M7 21h10"/><path d="M8 6c4 1.5 8 1.5 8 4s-8 2.5-8 4 8 1.5 8 4"/><path d="M12 3v3M12 18v3"/>',
+    upgTires: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.3"/><path d="M12 3.5v5.2M12 15.3v5.2M3.5 12h5.2M15.3 12h5.2M6 6l3.7 3.7M14.3 14.3 18 18M18 6l-3.7 3.7M9.7 14.3 6 18"/>',
+    upgBrake: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/>',
+    plane: '<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4.5-4.5"/>'
+  };
+  function icon(name){
+    const body = ICONS[name];
+    if (!body) return '';
+    return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + body + '</svg>';
+  }
+
   /* ======================= константы мира ======================= */
   const GRAV      = 1500;   // px / s^2
   const WHEEL_R   = 19;
@@ -779,7 +857,7 @@
   /* ======================= данные: карты ======================= */
   const MAPS = [
     {
-      id:'caucasus', name:'Кавказ', icon:'🏔', goal:10000, coinBonus:0, surface:'grass', grip:1.00, roll:0.014,
+      id:'caucasus', name:'Кавказ', icon:'mapCaucasus', goal:10000, coinBonus:0, surface:'grass', grip:1.00, roll:0.014,
       short:'Бесконечные холмы, сосны и снежные хребты',
       note:'Классические горы: пологие подъёмы чередуются с резкими гребнями. Хорошо для первых заездов.',
       hills:[[147,0.00190,0.80],[66,0.00405,2.60],[25,0.00895,4.40],[8,0.01910,1.70]],
@@ -803,7 +881,7 @@
       }
     },
     {
-      id:'dunes', name:'Дюны', icon:'🏜', goal:8000, coinBonus:-1, surface:'sand', grip:0.94, roll:0.021,
+      id:'dunes', name:'Дюны', icon:'mapDunes', goal:8000, coinBonus:-1, surface:'sand', grip:0.94, roll:0.021,
       short:'Плавные барханы, жаркое солнце и кактусы',
       note:'Широкие песчаные волны разгоняют машину, но не дают цепляться за склон. Держи скорость.',
       hills:[[112,0.00145,0.30],[52,0.00320,2.20],[16,0.00680,4.10],[5,0.01550,1.30]],
@@ -827,7 +905,7 @@
       }
     },
     {
-      id:'alps', name:'Альпы', icon:'⛰', goal:6000, coinBonus:1, surface:'snow', grip:0.94, roll:0.018,
+      id:'alps', name:'Альпы', icon:'mapAlps', goal:6000, coinBonus:1, surface:'snow', grip:0.94, roll:0.018,
       short:'Крутые снежные склоны, ледники и ели',
       note:'Крутые склоны и глубокие спуски. Зато монеты здесь дороже — хорошая карта для прокачки.',
       hills:[[133.4,0.00200,1.00],[62.56,0.00420,2.85],[23.92,0.00900,4.10],[8.28,0.01950,1.35]],
@@ -851,7 +929,7 @@
       }
     },
     {
-      id:'crater', name:'Кратер', icon:'🌑', goal:10000, coinBonus:0, gravity:0.38,
+      id:'crater', name:'Кратер', icon:'mapCrater', goal:10000, coinBonus:0, gravity:0.38,
       surface:'regolith', grip:1.22, roll:0.010,
       short:'Низкая гравитация, кратеры и звёздное небо',
       note:'Сила тяжести здесь 0,38 от обычной: прыжки долгие, полёт плавный, а приземляться лучше на колёса. Кратеры чередуются с широкими волнами.',
@@ -882,7 +960,7 @@
   /* ======================= данные: машины ======================= */
   const CARS = [
     {
-      id:'pickup', name:'Пикап «Кавказ»', icon:'🛻', style:'pickup',
+      id:'pickup', name:'Пикап «Кавказ»', icon:'carPickup', style:'pickup',
       desc:'Полный привод · 2 места · бак 100',
       note:'Универсальная машина: ровный разгон, цепкие шины и предсказуемая подвеска.',
       engine:1.00, mu:1.00, susp:1.00, brake:1.00, air:1.00, suspDamp:1.00,
@@ -890,7 +968,7 @@
       colors:{top:'#ff8455', mid:'#ef4f30', low:'#a82a15', stroke:'#7d1c0e', accent:'#4a4f5a'}
     },
     {
-      id:'buggy', name:'Багги «Дюна»', icon:'🚙', style:'buggy',
+      id:'buggy', name:'Багги «Дюна»', icon:'carBuggy', style:'buggy',
       desc:'Лёгкая рама · отличный воздух · бак 100',
       note:'Быстрее в воздухе и легче крутится, но шины чуть слабее цепляются за грунт.',
       engine:1.04, mu:1.04, susp:1.16, brake:0.94, air:1.28, suspDamp:1.05,
@@ -898,7 +976,7 @@
       colors:{top:'#ffe17a', mid:'#f0ad2f', low:'#a9660c', stroke:'#77440a', accent:'#343a45'}
     },
     {
-      id:'truck', name:'Тягач «Альпы»', icon:'🚚', style:'truck',
+      id:'truck', name:'Тягач «Альпы»', icon:'carTruck', style:'truck',
       desc:'Тяжёлый · высокий момент · бак 100',
       note:'Мощный мотор и крепкие тормоза. В воздухе разворачивается медленнее из-за веса.',
       engine:1.30, mu:1.14, susp:0.94, brake:1.32, air:0.80, suspDamp:1.12,
@@ -909,13 +987,13 @@
 
   /* ======================= данные: улучшения ======================= */
   const UPGRADE_BRANCHES = [
-    { id:'engine', name:'Двигатель', icon:'⚙', desc:'Мощность и разгон',
+    { id:'engine', name:'Двигатель', icon:'upgEngine', desc:'Мощность и разгон', short:'+8 % момента / ур.',
       costs:[120,500,1600,4200,9000], effect:l => '+' + (l*8) + '% момента' },
-    { id:'susp', name:'Подвеска', icon:'🪛', desc:'Ход и мягкость',
+    { id:'susp', name:'Подвеска', icon:'upgSusp', desc:'Ход и мягкость', short:'+6 % хода / ур.',
       costs:[100,420,1400,3600,7800], effect:l => '+' + Math.round(l*6) + '% хода' },
-    { id:'tires', name:'Шины', icon:'🛞', desc:'Сцепление с грунтом',
+    { id:'tires', name:'Шины', icon:'upgTires', desc:'Сцепление с грунтом', short:'+4,5 % сцепления / ур.',
       costs:[90,380,1250,3200,7000], effect:l => '+' + Math.round(l*4.5) + '% сцепления' },
-    { id:'brake', name:'Тормоза', icon:'🛑', desc:'Короткий тормозной путь',
+    { id:'brake', name:'Тормоза', icon:'upgBrake', desc:'Короткий тормозной путь', short:'+9 % тормозов / ур.',
       costs:[80,350,1150,3000,6500], effect:l => '+' + (l*9) + '% тормозов' }
   ];
 
@@ -1640,13 +1718,19 @@
   }
   function syncSoundBtn(){
     const b = $('soundBtn');
-    b.textContent = audio.muted ? '🔇' : '🔊';
-    b.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
-    b.title = audio.muted ? 'Звук выключен' : 'Звук включён';
+    if (b){
+      b.innerHTML = audio.muted ? icon('soundOff') : icon('soundOn');
+      b.setAttribute('aria-pressed', audio.muted ? 'false' : 'true');
+      b.setAttribute('aria-label', audio.muted ? 'Включить звук' : 'Выключить звук');
+      b.title = audio.muted ? 'Звук выключен' : 'Звук включён';
+    }
     const mb = $('menuSoundBtn');
     if (mb){
-      mb.textContent = audio.muted ? '🔇 Звук выкл' : '🔊 Звук вкл';
-      mb.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
+      mb.innerHTML = audio.muted
+        ? icon('soundOff') + ' Звук выкл'
+        : icon('soundOn') + ' Звук вкл';
+      mb.setAttribute('aria-pressed', audio.muted ? 'false' : 'true');
+      mb.setAttribute('aria-label', audio.muted ? 'Включить звук' : 'Выключить звук');
       mb.title = audio.muted ? 'Включить звук' : 'Выключить звук';
     }
   }
@@ -3901,7 +3985,12 @@
     }
 
     const airborne = state === 'play' && groundedOnce && airEpisode > 0.3 && !wheels[0].grounded && !wheels[1].grounded;
-    if (airborne !== hudCache.air){ ui.airHint.classList.toggle('show', airborne); hudCache.air = airborne; }
+    if (airborne !== hudCache.air){
+      ui.airHint.classList.toggle('show', airborne);
+      ui.airHint.hidden = !airborne;
+      ui.airHint.setAttribute('aria-hidden', airborne ? 'false' : 'true');
+      hudCache.air = airborne;
+    }
     const up = !!(airborne && input.gas && !input.brake);
     if (up !== hudCache.up){ ui.airHint.classList.toggle('up', up); hudCache.up = up; }
     const down = !!(airborne && input.brake && !input.gas);
@@ -4004,7 +4093,7 @@
       const best = mapBest(m.id);
       return '<button type="button" class="pick-card' + (sel ? ' selected' : '') + '" data-map="' + m.id + '"' +
           ' aria-label="Карта ' + m.name + (sel ? ', выбрана' : '') + '">' +
-        '<span class="pick-art">' + m.icon + '</span>' +
+        '<span class="pick-art">' + icon(m.icon) + '</span>' +
         '<span class="pick-info"><b>' + m.name + '</b><span>' + m.short + '</span>' +
           '<em class="pick-rec">Рекорд: ' + (best ? formatCoins(best) + ' м' : 'пока нет') + '</em></span>' +
         '<span class="pick-badge">' + (sel ? 'Выбрана' : 'Выбрать') + '</span>' +
@@ -4036,7 +4125,7 @@
       const best = comboBest(activeMap.id, c.id);
       return '<button type="button" class="pick-card' + (sel ? ' selected' : '') + '" data-car="' + c.id + '"' +
           ' aria-label="Машина ' + c.name + (sel ? ', выбрана' : '') + '">' +
-        '<span class="pick-art">' + c.icon + '</span>' +
+        '<span class="pick-art">' + icon(c.icon) + '</span>' +
         '<span class="pick-info"><b>' + c.name + '</b><span>' + c.desc + '</span>' +
           '<em class="pick-rec">На этой карте: ' + (best ? formatCoins(best) + ' м' : 'нет заезда') + '</em></span>' +
         '<span class="pick-badge">' + (sel ? 'Выбрана' : 'Выбрать') + '</span>' +
@@ -4049,7 +4138,7 @@
     }).join('');
 
     $('carUpgChips').innerHTML = UPGRADE_BRANCHES.map(b =>
-      '<i>' + b.icon + ' ' + u[b.id] + '</i>'
+      '<i>' + icon(b.icon) + ' ' + u[b.id] + '</i>'
     ).join('');
     $('carNote').textContent = activeCar.note + ' В кошельке: ' + formatCoins(totalCoins) + ' ' + coinsWord(totalCoins) + '.';
   }
@@ -4066,10 +4155,13 @@
       const cost = maxed ? 0 : b.costs[lvl];
       const poor = !maxed && totalCoins < cost;
       const pips = Array.from({length:MAX_LEVEL}, (_, i) => '<i class="' + (i < lvl ? 'on' : '') + '"></i>').join('');
-      const label = maxed ? 'МАКС' : (shortCoins(cost) + ' 🪙');
+      const label = maxed ? 'МАКС' : (shortCoins(cost) + ' ' + icon('coin'));
+      const fullEffect = 'Сейчас: ' + b.effect(lvl) + '. Следующий уровень: ' +
+        (maxed ? 'максимум' : b.effect(lvl + 1)) + '.';
       return '<div class="upg-card">' +
-        '<div class="upg-top"><span class="upg-ico">' + b.icon + '</span><b>' + b.name + '</b></div>' +
-        '<div class="upg-desc">' + b.desc + '<br><span style="color:#b6c6dd">' + b.effect(lvl) + '</span></div>' +
+        '<div class="upg-top"><span class="upg-ico">' + icon(b.icon) + '</span><b>' + b.name + '</b></div>' +
+        '<div class="upg-desc" title="' + fullEffect + '">' + b.desc +
+          '<span class="upg-effect">' + b.short + '</span></div>' +
         '<div class="upg-pips">' + pips + '</div>' +
         '<div class="upg-bottom"><span>Ур. ' + lvl + ' / ' + MAX_LEVEL + '</span>' +
           '<button type="button" class="upg-btn' + (poor ? ' poor' : '') + '" data-buy="' + b.id + '"' +
@@ -4237,8 +4329,11 @@
         try { t.focus(); } catch(_) {}
       }
     }
-    for (const p of document.querySelectorAll('.menu-panel'))
-      p.classList.toggle('show', p.id === 'panel' + name);
+    for (const p of document.querySelectorAll('.menu-panel')){
+      const on = p.id === 'panel' + name;
+      p.classList.toggle('show', on);
+      p.hidden = !on;
+    }
     const menu = $('menu');
     if (menu) menu.scrollTop = 0;
   }
@@ -4364,7 +4459,8 @@
         } else {
           if ('inert' in el) el.inert = false;
           else el.removeAttribute('inert');
-          el.removeAttribute('aria-hidden');
+          if (el.hidden) el.setAttribute('aria-hidden', 'true');
+          else el.removeAttribute('aria-hidden');
         }
       }
     }
@@ -4469,7 +4565,12 @@
 
   function syncHudActions(){
     const pauseBtn = $('pauseBtn');
-    if (pauseBtn) pauseBtn.disabled = !(state === 'play' || state === 'pause');
+    if (pauseBtn){
+      pauseBtn.disabled = !(state === 'play' || state === 'pause');
+      const pauseLabel = state === 'pause' ? 'Продолжить' : 'Пауза';
+      pauseBtn.setAttribute('aria-label', pauseLabel);
+      pauseBtn.title = pauseLabel;
+    }
     document.body.classList.toggle('menu-open', state === 'menu');
     document.body.classList.toggle('over-open', state === 'over');
     document.body.classList.toggle('pause-open', state === 'pause');
