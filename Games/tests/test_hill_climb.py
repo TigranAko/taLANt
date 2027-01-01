@@ -386,16 +386,147 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertNotIn("backdrop-filter", account_js)
         self.assertNotRegex(account_js, r"blur\(\s*[1-9]")
 
-    def test_continue_button_shows_checkpoint_map_car_and_plural(self) -> None:
+    def test_saved_run_card_shows_checkpoint_map_car_and_plural(self) -> None:
         self.assertIn("function plural(n, one, few, many)", self.html)
         match = re.search(r"function updateContinueBtn\(\)\{(.*?)\n  \}", self.html, re.S)
         self.assertIsNotNone(match)
         block = match.group(1)
-        self.assertIn("Продолжить:", block)
+        self.assertIn("continueCard", block)
+        self.assertIn("continueMeta", block)
         self.assertIn("pendingCheckpoint.map", block)
         self.assertIn("pendingCheckpoint.car", block)
         self.assertIn("plural(", block)
         self.assertNotIn(" + ' монет'", block)
+        self.assertNotIn("Продолжить:", block)
+
+    def test_saved_run_card_offers_continue_restart_and_guest_note(self) -> None:
+        card = re.search(r'<section[^>]*id="continueCard"[^>]*>', self.html)
+        self.assertIsNotNone(card)
+        self.assertIn("hidden", card.group(0))
+        self.assertIn("Сохранённый заезд", self.html)
+        self.assertIn('id="continueBtn"', self.html)
+        self.assertIn("Продолжить", self.html)
+        self.assertIn('id="continueNewBtn"', self.html)
+        self.assertIn("Начать заново", self.html)
+        self.assertNotIn("Продолжить заезд", self.html)
+        note = re.search(r'<p[^>]*id="continueNote"[^>]*>(.*?)</p>', self.html, re.S)
+        self.assertIsNotNone(note)
+        note_text = note.group(1).lower()
+        self.assertIn("сохраняется", note_text)
+        self.assertIn("перезагрузке", note_text)
+        self.assertIn("монет", note_text)
+        self.assertIn("до закрытия вкладки", note_text)
+        self.assertIn("sessionstorage", note_text)
+        # «Начать заново» банкует монеты чекпоинта и запускает новый заезд.
+        restart = re.search(r"function continueNewRun\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(restart)
+        body = restart.group(1)
+        self.assertIn("settlePendingCheckpoint()", body)
+        self.assertIn("pendingCheckpoint = null", body)
+        self.assertIn("startGame()", body)
+        self.assertRegex(
+            self.html,
+            r"\$\('continueNewBtn'\)\.addEventListener\('click',\s*continueNewRun\)",
+        )
+        # Формат hcr_run и чекпоинт-логика не меняются.
+        self.assertIn("RUN_KEY = 'hcr_run'", self.html)
+        self.assertIn("v: 1,", self.html)
+        text = self.readme.lower()
+        self.assertIn("сохранённый заезд", text)
+        self.assertIn("начать заново", text)
+        self.assertIn("sessionstorage", text)
+        self.assertIn("до закрытия вкладки", text)
+
+    def test_safe_reset_uses_alertdialog_focus_return_and_live_announcement(self) -> None:
+        links = re.search(r'<div class="menu-links">(.*?)</div>', self.html, re.S)
+        self.assertIsNotNone(links)
+        block = links.group(1)
+        self.assertIn('id="menuSoundBtn"', block)
+        self.assertIn('id="resetProgress"', block)
+        self.assertIn('class="menu-divider"', block)
+        self.assertLess(block.index('id="menuSoundBtn"'), block.index('class="menu-divider"'))
+        self.assertLess(block.index('class="menu-divider"'), block.index('id="resetProgress"'))
+        # Подтверждение — заметный alertdialog, а не смена текста по таймеру.
+        dialog = re.search(r'<div[^>]*id="resetDialog"[^>]*>', self.html)
+        self.assertIsNotNone(dialog)
+        for attr in (
+            'role="alertdialog"',
+            'aria-modal="true"',
+            'aria-labelledby="resetTitle"',
+            'aria-describedby="resetDesc"',
+            'aria-hidden="true"',
+            "inert",
+        ):
+            self.assertIn(attr, dialog.group(0), attr)
+        confirm_tag = re.search(r'<button[^>]*id="resetConfirmBtn"[^>]*>([^<]*)</button>', self.html)
+        cancel_tag = re.search(r'<button[^>]*id="resetCancelBtn"[^>]*>([^<]*)</button>', self.html)
+        self.assertIsNotNone(confirm_tag)
+        self.assertIsNotNone(cancel_tag)
+        self.assertEqual(confirm_tag.group(1).strip(), "Сбросить")
+        self.assertEqual(cancel_tag.group(1).strip(), "Отмена")
+        self.assertIn("data-autofocus", cancel_tag.group(0))
+        self.assertRegex(
+            self.html,
+            r'id="resetAnnounce"[^>]*role="status"[^>]*aria-live="polite"',
+        )
+        self.assertNotIn("resetArmedAt", self.html)
+        self.assertNotIn("resetTimer", self.html)
+        self.assertNotIn("Нажми ещё раз для сброса", self.html)
+        for marker in (
+            "function openResetDialog()",
+            "function closeResetDialog()",
+            "function announceReset()",
+        ):
+            self.assertIn(marker, self.html, marker)
+        open_fn = re.search(r"function openResetDialog\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(open_fn)
+        self.assertIn("resetDialog", open_fn.group(1))
+        self.assertIn("syncOverlayA11y()", open_fn.group(1))
+        close_fn = re.search(r"function closeResetDialog\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(close_fn)
+        for marker in ("resetDialog", "syncOverlayA11y()", "resetProgress", "focus("):
+            self.assertIn(marker, close_fn.group(1), marker)
+        reset_fn = re.search(r"function resetProgress\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(reset_fn)
+        self.assertIn("hcr_best", reset_fn.group(1))
+        self.assertNotIn("hcr_muted", reset_fn.group(1))
+        announce = re.search(r"function announceReset\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(announce)
+        self.assertIn("resetAnnounce", announce.group(1))
+        self.assertIn("сохранён", announce.group(1).lower())
+        self.assertRegex(
+            self.html,
+            r"\$\('resetProgress'\)\.addEventListener\('click',\s*openResetDialog\)",
+        )
+        self.assertRegex(
+            self.html,
+            r"\$\('resetCancelBtn'\)\.addEventListener\('click',\s*closeResetDialog\)",
+        )
+        confirm_listener = re.search(
+            r"\$\('resetConfirmBtn'\)\.addEventListener\('click',\s*\(\)\s*=>\s*\{(.*?)\n  \}\);",
+            self.html,
+            re.S,
+        )
+        self.assertIsNotNone(confirm_listener)
+        for marker in ("closeResetDialog()", "resetProgress()", "announceReset()"):
+            self.assertIn(marker, confirm_listener.group(1), marker)
+        # Escape закрывает диалог; менеджер слоёв знает про resetDialog.
+        keydown_start = self.html.index("window.addEventListener('keydown'")
+        keydown_end = self.html.index("window.addEventListener('keyup'", keydown_start)
+        keydown = self.html[keydown_start:keydown_end]
+        self.assertIn("closeResetDialog()", keydown)
+        self.assertIn("Escape", keydown)
+        sync = re.search(r"function syncOverlayA11y\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(sync)
+        self.assertIn("resetDialog", sync.group(1))
+        visible = re.search(r"function visibleGameDialogId\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(visible)
+        self.assertIn("resetDialog", visible.group(1))
+        text = self.readme.lower()
+        self.assertIn("alertdialog", text)
+        self.assertIn("отмена", text)
+        self.assertIn("сохраняется", text)
+        self.assertIn("разделител", text)
 
     def test_gas_hold_starts_only_in_play_and_not_from_menu_or_over(self) -> None:
         self.assertRegex(
@@ -1162,6 +1293,110 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIsNotNone(sync)
         self.assertIn("over-open", sync.group(1))
         self.assertIn("pause-open", sync.group(1))
+
+    def test_hud_shows_map_goal_separately_from_record_and_escalates(self) -> None:
+        expected = {"caucasus": 10000, "dunes": 8000, "alps": 6000, "crater": 10000}
+        ids = list(expected)
+        for idx, map_id in enumerate(ids):
+            start = self.html.index("id:'" + map_id + "'")
+            end = self.html.index("id:'" + ids[idx + 1] + "'", start) if idx + 1 < len(ids) else self.html.index("/* ======================= данные: машины", start)
+            block = self.html[start:end]
+            self.assertRegex(block, rf"goal:{expected[map_id]}\b", map_id)
+        self.assertAlmostEqual(self._const_number("GOAL_STEP"), 1.5, places=3)
+        fn = re.search(r"function goalForMap\(([^)]*)\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(fn)
+        body = fn.group(2)
+        self.assertIn("goal", body)
+        self.assertIn("GOAL_STEP", body)
+        self.assertIn("Math.round", body)
+        # Отдельная пилюля цели в HUD, не слитая с рекордом.
+        goal_tag = re.search(r'<[^>]*id="goal"[^>]*>', self.html)
+        best_tag = re.search(r'<[^>]*id="best"[^>]*>', self.html)
+        self.assertIsNotNone(goal_tag)
+        self.assertIsNotNone(best_tag)
+        self.assertIn("goal-pill", self.html)
+        self.assertNotIn("best-pill{display:none}", self.html)
+        self.assertRegex(self.html, r"ui\.goal\.textContent = formatGoal\(g\)")
+        self.assertRegex(self.html, r"goal\s*:\s*\$\('goal'\)")
+        self.assertIn("goal:-1", self.html)
+        # Цель и рекорд — разные подписи/элементы.
+        self.assertIn("ЦЕЛЬ", self.html)
+        text = self.readme.lower()
+        self.assertIn("цель карты", text)
+        for word in ("10 000", "8 000", "6 000"):
+            self.assertIn(word, text, word)
+
+    def test_crash_screen_reports_record_coins_and_offers_upgrade_or_garage(self) -> None:
+        for marker in (
+            'id="overRecordBadge"',
+            'id="overRecordDelta"',
+            "Новый рекорд!",
+            'id="overCoinsLine"',
+            "Монеты зачислены:",
+            'id="overCredited"',
+            'id="overWallet"',
+            'id="overActionBtn"',
+            "Улучшить машину",
+            "В гараж",
+        ):
+            self.assertIn(marker, self.html, marker)
+        # Портал на экране аварии — компактная ссылка, а не широкая кнопка.
+        exit_tag = re.search(r'<a[^>]*id="exitOver"[^>]*>', self.html)
+        self.assertIsNotNone(exit_tag)
+        self.assertIn("over-portal", exit_tag.group(0))
+        self.assertNotIn("full", exit_tag.group(0))
+        # Последняя вкладка меню запоминается и восстанавливается после заезда.
+        self.assertIn("let lastMenuPanel = 'Car';", self.html)
+        set_panel = re.search(
+            r"function setMenuPanel\(name(?:,\s*focusTab)?\)\{(.*?)\n  \}",
+            self.html,
+            re.S,
+        )
+        self.assertIsNotNone(set_panel)
+        self.assertIn("lastMenuPanel = name", set_panel.group(1))
+        go_menu = re.search(r"function goMenu\(([^)]*)\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(go_menu)
+        self.assertIn("lastMenuPanel", go_menu.group(2))
+        self.assertIn("setMenuPanel(", go_menu.group(2))
+        # Наличие доступного улучшения определяет вторичное действие.
+        cheapest = re.search(r"function cheapestUpgrade\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(cheapest)
+        for marker in ("totalCoins", "UPGRADE_BRANCHES", "MAX_LEVEL", "costs"):
+            self.assertIn(marker, cheapest.group(1), marker)
+        # В doCrash фиксируются рекорд, дельта, зачисленные монеты и кошелёк.
+        do_crash = re.search(r"function doCrash\(reason, tip\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(do_crash)
+        for marker in (
+            "prevBest",
+            "crashNewRecord",
+            "crashRecordDelta",
+            "crashCredited",
+            "crashWallet",
+        ):
+            self.assertIn(marker, do_crash.group(1), marker)
+        show_over = re.search(r"function showOver\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(show_over)
+        for marker in (
+            "overRecordBadge",
+            "overRecordDelta",
+            "overCredited",
+            "overWallet",
+            "overActionBtn",
+            "cheapestUpgrade()",
+        ):
+            self.assertIn(marker, show_over.group(1), marker)
+        # В ландшафте primary «Ещё раз» — в правой зоне большого пальца.
+        low = self._css_block(self.html, "@media (max-height:520px){")
+        self.assertIn("#over .over-actions", low)
+        self.assertRegex(low, r"#over #againBtn\{[^}]*order:2")
+        # Газ с педали/клавиатуры не перезапускает заезд с экрана аварии.
+        self.assertRegex(self.html, r"if \(state === 'play' && isGasKey\(e\.code\)\)")
+        self.assertNotIn("state === 'over' && isGasKey", self.html)
+        # README описывает новый экран аварии.
+        text = self.readme.lower()
+        self.assertIn("новый рекорд", text)
+        self.assertIn("монеты зачислены", text)
+        self.assertIn("улучшить машину", text)
 
 
 if __name__ == "__main__":
