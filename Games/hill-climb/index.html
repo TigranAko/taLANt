@@ -1309,24 +1309,9 @@
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     if (accOpen) return;
     if (e.key === 'Tab'){ trapDialogTab(e); return; }
-    if (isInteractiveTarget(e.target)) return;
-    if ((state === 'play' || state === 'pause') &&
-        ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
-    keys[e.code] = true;
-
-    if (state === 'play' && isGasKey(e.code)){
-      e.preventDefault();
-      unlockAudio();
-      setGas(true);
-      return;
-    }
-    if (state === 'play' && isBrakeKey(e.code)){
-      e.preventDefault();
-      unlockAudio();
-      setBrake(true);
-      return;
-    }
+    // Диалоговые горячие клавиши работают и с кнопки в фокусе (пауза/авария),
+    // но только в заезде или на паузе.
     if (e.code === 'KeyP' || e.code === 'Escape'){
       if (state === 'play'){
         e.preventDefault();
@@ -1350,6 +1335,23 @@
         e.preventDefault();
         toggleSound();
       }
+      return;
+    }
+    if (isInteractiveTarget(e.target)) return;
+    if ((state === 'play' || state === 'pause') &&
+        ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)) e.preventDefault();
+    keys[e.code] = true;
+
+    if (state === 'play' && isGasKey(e.code)){
+      e.preventDefault();
+      unlockAudio();
+      setGas(true);
+      return;
+    }
+    if (state === 'play' && isBrakeKey(e.code)){
+      e.preventDefault();
+      unlockAudio();
+      setBrake(true);
       return;
     }
   });
@@ -4273,7 +4275,7 @@
     for (const id of ['menu', 'over', 'paused']){
       const el = $(id);
       if (!el) continue;
-      const shown = el.classList.contains('show');
+      const shown = el.classList.contains('show') && !accOpen;
       el.setAttribute('aria-hidden', shown ? 'false' : 'true');
       if ('inert' in el) el.inert = !shown;
       else if (shown) el.removeAttribute('inert');

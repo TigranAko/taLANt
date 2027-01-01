@@ -990,15 +990,31 @@ class HillClimbContractTests(unittest.TestCase):
         block = self.html[start:end]
         for marker in ("button", "a", "input", "select", "textarea", 'role="tab"', 'role="button"'):
             self.assertIn(marker, block, marker)
+        kd_start = self.html.index("window.addEventListener('keydown'")
+        kd_end = self.html.index("window.addEventListener('keyup'", kd_start)
+        keydown = self.html[kd_start:kd_end]
         self.assertRegex(
-            self.html,
+            keydown,
             r"window\.addEventListener\('keydown', e => \{\s*"
             r"if \(isTextInputTarget\(e\.target\)\) return;\s*"
             r"if \(e\.defaultPrevented \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey\) return;\s*"
             r"if \(accOpen\) return;\s*"
-            r"if \(e\.key === 'Tab'\)\{ trapDialogTab\(e\); return; \}\s*"
-            r"if \(isInteractiveTarget\(e\.target\)\) return;",
+            r"if \(e\.key === 'Tab'\)\{ trapDialogTab\(e\); return; \}",
         )
+        # Газ/тормоз и стрелки/Space не перехватываются на кнопках, ссылках и полях.
+        guard = keydown.index("if (isInteractiveTarget(e.target)) return;")
+        self.assertLess(guard, keydown.index("keys[e.code] = true"))
+        self.assertLess(guard, keydown.index("if (state === 'play' && isGasKey(e.code))"))
+        self.assertLess(guard, keydown.index("if (state === 'play' && isBrakeKey(e.code))"))
+        # P/Esc/R/M — диалоговые горячие клавиши: работают в pause/play,
+        # даже когда фокус стоит на кнопке «Продолжить»/«Заново»/звука.
+        for marker in (
+            "if (e.code === 'KeyP' || e.code === 'Escape')",
+            "if (e.code === 'KeyR')",
+            "if (e.code === 'KeyM')",
+        ):
+            pos = keydown.index(marker)
+            self.assertLess(pos, guard, marker)
 
     def test_restart_pause_mute_hotkeys_only_work_in_play_and_pause(self) -> None:
         start = self.html.index("window.addEventListener('keydown'")
@@ -1070,6 +1086,11 @@ class HillClimbContractTests(unittest.TestCase):
         for target in ("#menu", "#over", "#paused"):
             self.assertIn(f'data-dialog="{target[1:]}"', self.html) if False else None
         self.assertIn("setGameLayerInert(anyGameDialog || accOpen)", self.html)
+        sync = re.search(
+            r"function syncOverlayA11y\(\)\{(.*?)\n  \}", self.html, re.S
+        )
+        self.assertIsNotNone(sync)
+        self.assertIn("el.classList.contains('show') && !accOpen", sync.group(1))
         self.assertIn("focusDialogInitial(", self.html)
         self.assertIn("focusGameSurface()", self.html)
         self.assertIn("games-account-modal", self.html)
