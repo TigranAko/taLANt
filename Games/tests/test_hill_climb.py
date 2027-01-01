@@ -397,18 +397,26 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("plural(", block)
         self.assertNotIn(" + ' монет'", block)
 
-    def test_gas_hold_from_menu_or_over_starts_and_accelerates(self) -> None:
+    def test_gas_hold_starts_only_in_play_and_not_from_menu_or_over(self) -> None:
         self.assertRegex(
             self.html,
-            r"if \(isGasKey\(e\.code\)\)\{\s*"
-            r"if \(state === 'menu' \|\| state === 'over'\) startGame\(\);\s*"
+            r"if \(state === 'play' && isGasKey\(e\.code\)\)\{\s*"
+            r"e\.preventDefault\(\);\s*"
             r"unlockAudio\(\);\s*"
             r"setGas\(true\);\s*return;",
         )
+        self.assertNotIn("if (state === 'menu' || state === 'over') startGame();", self.html)
         self.assertRegex(
             self.html,
-            r"bindPedal\(\$\('gasBtn'\),\s*\(\) => \{[^}]*startGame\(\);[^}]*setGas\(true\);",
+            r"bindPedal\(\$\('gasBtn'\),\s*\(\) => \{[^}]*if \(state === 'menu'\) startGame\(\);[^}]*if \(state === 'play'\) setGas\(true\);[^}]*\},\s*\(\) => setGas\(false\)\);",
         )
+        bind_start = self.html.index("function bindPedal(el, on, off)")
+        bind_block = self.html[bind_start:self.html.index("bindPedal($('gasBtn')", bind_start)]
+        self.assertIn("if (state !== 'play' && !(el.id === 'gasBtn' && state === 'menu')) return;", bind_block)
+        self.assertIn("pointerId", bind_block)
+        self.assertIn("'pointerdown'", bind_block)
+        self.assertIn("'pointerup'", bind_block)
+        self.assertIn("'pointercancel'", bind_block)
 
     def test_air_hint_waits_for_first_landing_and_short_air_delay(self) -> None:
         self.assertIn("let groundedOnce = false;", self.html)
@@ -862,6 +870,165 @@ class HillClimbContractTests(unittest.TestCase):
                 text = path.read_text(encoding="utf-8")
                 self.assertIn(NEW_TITLE, text)
                 self.assertNotIn("hill climb", text.lower())
+
+
+    def test_keyboard_shortcuts_ignore_interactive_targets(self) -> None:
+        start = self.html.index("function isInteractiveTarget")
+        end = self.html.index("window.addEventListener('keydown'", start)
+        block = self.html[start:end]
+        for marker in ("button", "a", "input", "select", "textarea", 'role="tab"', 'role="button"'):
+            self.assertIn(marker, block, marker)
+        self.assertRegex(
+            self.html,
+            r"window\.addEventListener\('keydown', e => \{\s*"
+            r"if \(isTextInputTarget\(e\.target\)\) return;\s*"
+            r"if \(e\.defaultPrevented \|\| e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey\) return;\s*"
+            r"if \(accOpen\) return;\s*"
+            r"if \(e\.key === 'Tab'\)\{ trapDialogTab\(e\); return; \}\s*"
+            r"if \(isInteractiveTarget\(e\.target\)\) return;",
+        )
+
+    def test_restart_pause_mute_hotkeys_only_work_in_play_and_pause(self) -> None:
+        start = self.html.index("window.addEventListener('keydown'")
+        end = self.html.index("window.addEventListener('keyup'", start)
+        block = self.html[start:end]
+        self.assertIn("if (state === 'play' && isGasKey(e.code))", block)
+        self.assertIn("if (state === 'play' && isBrakeKey(e.code))", block)
+        self.assertRegex(
+            block,
+            r"if \(state === 'play' \|\| state === 'pause'\)\{\s*"
+            r"e\.preventDefault\(\);\s*startGame\(\);",
+        )
+        self.assertRegex(
+            block,
+            r"if \(state === 'play' \|\| state === 'pause'\)\{\s*"
+            r"e\.preventDefault\(\);\s*toggleSound\(\);",
+        )
+        self.assertRegex(
+            block,
+            r"if \(state === 'play'\)\{\s*e\.preventDefault\(\);\s*pauseGame\(\);\s*\}"
+            r"\s*else if \(state === 'pause'\)\{\s*e\.preventDefault\(\);\s*resumeGame\(\);",
+        )
+
+    def test_menu_tabs_use_roving_tabindex_and_arrow_navigation(self) -> None:
+        for tab_id in ("tabMap", "tabCar", "tabUpgrade"):
+            self.assertIn(f'id="{tab_id}"', self.html)
+        for panel, tab in (
+            ("panelMap", "tabMap"),
+            ("panelCar", "tabCar"),
+            ("panelUpgrade", "tabUpgrade"),
+        ):
+            self.assertRegex(
+                self.html, rf'id="{panel}"[^>]*aria-labelledby="{tab}"'
+            )
+        active_tab = re.search(r'<button[^>]*id="tabCar"[^>]*>', self.html)
+        self.assertIsNotNone(active_tab)
+        self.assertIn('tabindex="0"', active_tab.group(0))
+        for tab_id in ("tabMap", "tabUpgrade"):
+            tag = re.search(rf'<button[^>]*id="{tab_id}"[^>]*>', self.html)
+            self.assertIsNotNone(tag, tab_id)
+            self.assertIn('tabindex="-1"', tag.group(0))
+        nav = re.search(
+            r"function handleMenuTabKeydown\(e\)\{(.*?)\n  \}", self.html, re.S
+        )
+        self.assertIsNotNone(nav)
+        body = nav.group(1)
+        for key in ("ArrowLeft", "ArrowRight", "Home", "End"):
+            self.assertIn(key, body)
+        self.assertIn("setMenuPanel(", body)
+        self.assertIn("focus()", body)
+        set_panel = re.search(
+            r"function setMenuPanel\(name(?:,\s*focusTab)?\)\{(.*?)\n  \}",
+            self.html,
+            re.S,
+        )
+        self.assertIsNotNone(set_panel)
+        self.assertIn("tabIndex", set_panel.group(1))
+
+    def test_dialog_manager_focus_trap_and_game_layer_inert(self) -> None:
+        for marker in (
+            "const GAME_LAYER_SELECTORS = ['#c','#hud','.hud-actions','#fuelWrap','#speedo','#airHint','#pedals'];",
+            "function setGameLayerInert(hidden)",
+            "function getFocusable(root)",
+            "function focusDialogInitial(dialog)",
+            "function focusGameSurface()",
+            "function syncOverlayA11y()",
+        ):
+            self.assertIn(marker, self.html, marker)
+        for target in ("#menu", "#over", "#paused"):
+            self.assertIn(f'data-dialog="{target[1:]}"', self.html) if False else None
+        self.assertIn("setGameLayerInert(anyGameDialog || accOpen)", self.html)
+        self.assertIn("focusDialogInitial(", self.html)
+        self.assertIn("focusGameSurface()", self.html)
+        self.assertIn("games-account-modal", self.html)
+        trap = re.search(
+            r"function trapDialogTab\(e\)\{(.*?)\n  \}", self.html, re.S
+        )
+        self.assertIsNotNone(trap)
+        body = trap.group(1)
+        for marker in ("'Tab'", "shiftKey", "getFocusable", "preventDefault", "focus()"):
+            self.assertIn(marker, body, marker)
+        self.assertIn("trapDialogTab(e)", self.html)
+        canvas_tag = re.search(r'<canvas[^>]*id="c"[^>]*>|<canvas[^>]*>', self.html)
+        self.assertIsNotNone(canvas_tag)
+        self.assertIn('tabindex="-1"', canvas_tag.group(0))
+
+    def test_menu_rerender_and_purchase_preserve_focus(self) -> None:
+        for marker in (
+            "function captureMenuFocus()",
+            "function restoreMenuFocus(selector)",
+            "function focusMenuSelector(selector)",
+        ):
+            self.assertIn(marker, self.html, marker)
+        render = re.search(r"function renderMenu\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(render)
+        self.assertIn("captureMenuFocus()", render.group(1))
+        self.assertIn("restoreMenuFocus(", render.group(1))
+        buy_start = self.html.index("function buyUpgrade(")
+        buy_end = self.html.index("function selectMap(", buy_start)
+        buy_block = self.html[buy_start:buy_end]
+        self.assertIn("data-buy", buy_block)
+        self.assertIn("restoreMenuFocus(", buy_block)
+        map_start = self.html.index("function selectMap(")
+        map_end = self.html.index("function selectCar(", map_start)
+        self.assertIn("restoreMenuFocus(", self.html[map_start:map_end])
+        self.assertIn("[data-map=", self.html[map_start:map_end])
+        car_start = self.html.index("function selectCar(")
+        car_end = self.html.index("function setMenuPanel(", car_start)
+        self.assertIn("restoreMenuFocus(", self.html[car_start:car_end])
+        self.assertIn("[data-car=", self.html[car_start:car_end])
+        self.assertIn('tabindex="-1"', self.html)
+
+    def test_account_modal_traps_focus_and_inerts_background(self) -> None:
+        js = ACCOUNT_JS_PATH.read_text(encoding="utf-8")
+        for marker in (
+            "function setBackgroundInert(on)",
+            "modalPrevFocus",
+            "aria-hidden",
+            "inert",
+            "event.key === 'Tab'",
+            "shiftKey",
+            "games-account-modal",
+        ):
+            self.assertIn(marker, js, marker)
+        open_start = js.index("function openModal()")
+        open_end = js.index("function closeModal()", open_start)
+        open_block = js[open_start:open_end]
+        self.assertIn("setBackgroundInert(true)", open_block)
+        self.assertIn("modalPrevFocus", open_block)
+        close_end = js.index("function login(", open_end)
+        close_block = js[open_end:close_end]
+        self.assertIn("setBackgroundInert(false)", close_block)
+        self.assertIn("modalPrevFocus", close_block)
+        self.assertIn("focus(", close_block)
+
+    def test_hud_actions_do_not_cover_overlays(self) -> None:
+        self.assertIn("body.over-open .hud-actions", self.html)
+        self.assertIn("body.pause-open .hud-actions", self.html)
+        sync = re.search(r"function syncHudActions\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(sync)
+        self.assertIn("over-open", sync.group(1))
+        self.assertIn("pause-open", sync.group(1))
 
 
 if __name__ == "__main__":

@@ -403,6 +403,70 @@
   var triggerHost = null;
   var modalEl = null;
   var overlayEl = null;
+  var modalPrevFocus = null;
+  var backgroundInertSaved = [];
+
+  function notifyModalOpen(open) {
+    try {
+      window.dispatchEvent(new CustomEvent('games-account-modal', { detail: { open: !!open } }));
+    } catch (_) {}
+  }
+
+  function setBackgroundInert(on) {
+    var body = document.body || document.documentElement;
+    if (!body) return;
+    if (on) {
+      backgroundInertSaved = [];
+      var children = body.children;
+      for (var i = 0; i < children.length; i++) {
+        var el = children[i];
+        if (el === overlayEl || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue;
+        backgroundInertSaved.push({
+          el: el,
+          hadInertAttr: el.hasAttribute('inert'),
+          hadAriaHidden: el.getAttribute('aria-hidden')
+        });
+        if ('inert' in el) el.inert = true;
+        else el.setAttribute('inert', '');
+        el.setAttribute('aria-hidden', 'true');
+      }
+      if (overlayEl) overlayEl.classList.add('games-account-modal');
+    } else {
+      for (var j = 0; j < backgroundInertSaved.length; j++) {
+        var rec = backgroundInertSaved[j];
+        if (!rec || !rec.el) continue;
+        if (rec.hadInertAttr) rec.el.setAttribute('inert', '');
+        else if ('inert' in rec.el) rec.el.inert = false;
+        else rec.el.removeAttribute('inert');
+        if (rec.hadAriaHidden === null) rec.el.removeAttribute('aria-hidden');
+        else rec.el.setAttribute('aria-hidden', rec.hadAriaHidden);
+      }
+      backgroundInertSaved = [];
+      if (overlayEl) overlayEl.classList.remove('games-account-modal');
+    }
+  }
+
+  function getModalFocusable() {
+    if (!modalEl) return [];
+    var selector = 'a[href], button:not([disabled]), input:not([disabled]), ' +
+      'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.prototype.slice.call(modalEl.querySelectorAll(selector)).filter(function (el) {
+      return !el.hidden && el.getClientRects().length > 0;
+    });
+  }
+
+  function trapAccountTab(event) {
+    var items = getModalFocusable();
+    if (!items.length) { event.preventDefault(); return; }
+    var first = items[0];
+    var last = items[items.length - 1];
+    var idx = items.indexOf(document.activeElement);
+    if (event.shiftKey) {
+      if (idx <= 0) { event.preventDefault(); last.focus(); }
+    } else if (idx === -1 || idx === items.length - 1) {
+      event.preventDefault(); first.focus();
+    }
+  }
 
   function escapeHtml(text) {
     return String(text == null ? '' : text).replace(/[&<>"']/g, function (ch) {
@@ -439,7 +503,8 @@
       if (event.target === overlayEl) closeModal();
     });
     overlayEl.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape') { event.preventDefault(); closeModal(); }
+      if (event.key === 'Escape') { event.preventDefault(); closeModal(); return; }
+      if (event.key === 'Tab') { trapAccountTab(event); }
     });
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && state.modalOpen) closeModal();
@@ -593,10 +658,19 @@
 
   function openModal() {
     ensureWidget();
+    if (state.modalOpen) return;
+    modalPrevFocus = (document.activeElement && document.activeElement !== document.body)
+      ? document.activeElement : null;
     state.modalOpen = true;
     overlayEl.hidden = false;
+    setBackgroundInert(true);
+    notifyModalOpen(true);
     renderModal();
     if (isLoggedIn()) {
+      var firstBtn = modalEl.querySelector('[data-gacc-continue]') || modalEl.querySelector('.gacc-close');
+      if (firstBtn) {
+        try { firstBtn.focus({preventScroll:true}); } catch (_) { firstBtn.focus(); }
+      }
       api('/progress').then(function (data) {
         state.progress = Array.isArray(data.progress) ? data.progress : [];
         if (state.modalOpen) renderModal();
@@ -606,9 +680,16 @@
     }
   }
   function closeModal() {
-    if (!overlayEl) return;
+    if (!overlayEl || !state.modalOpen) return;
+    var prev = modalPrevFocus;
+    modalPrevFocus = null;
     state.modalOpen = false;
     overlayEl.hidden = true;
+    setBackgroundInert(false);
+    notifyModalOpen(false);
+    if (prev && document.contains(prev) && prev.focus && !prev.closest('[inert]')) {
+      try { prev.focus({preventScroll:true}); } catch (_) { try { prev.focus(); } catch (__) {} }
+    }
   }
 
   function login(username, password) {

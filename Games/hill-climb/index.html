@@ -36,6 +36,8 @@
   .hud-actions{position:fixed;top:calc(12px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right));
     z-index:20;display:flex;gap:8px;align-items:center;pointer-events:none}
   body.menu-open .hud-actions{display:none}
+  body.over-open .hud-actions{display:none}
+  body.pause-open .hud-actions{display:none}
   .pill{display:flex;align-items:center;gap:8px;padding:8px 15px;border-radius:999px;
     background:var(--glass);border:1px solid var(--edge);
     box-shadow:0 4px 14px rgba(0,0,0,.26);
@@ -484,7 +486,7 @@
 </style>
 </head>
 <body class="menu-open">
-<canvas id="c"></canvas>
+<canvas id="c" tabindex="-1"></canvas>
 <div class="vignette" aria-hidden="true"></div>
 
 <div id="hud">
@@ -521,20 +523,20 @@
     <div class="account-slot" data-account-widget></div>
 
     <div class="menu-tabs" id="menuTabs" role="tablist" aria-label="Разделы меню">
-      <button type="button" class="menu-tab" role="tab" aria-selected="false" aria-controls="panelMap" data-panel="Map"><span class="mt-ico">🗺</span>Карта</button>
-      <button type="button" class="menu-tab active" role="tab" aria-selected="true" aria-controls="panelCar" data-panel="Car"><span class="mt-ico">🚙</span>Машина</button>
-      <button type="button" class="menu-tab" role="tab" aria-selected="false" aria-controls="panelUpgrade" data-panel="Upgrade"><span class="mt-ico">🛠</span>Улучшения</button>
+      <button type="button" class="menu-tab" id="tabMap" role="tab" aria-selected="false" aria-controls="panelMap" tabindex="-1" data-panel="Map"><span class="mt-ico">🗺</span>Карта</button>
+      <button type="button" class="menu-tab active" id="tabCar" role="tab" aria-selected="true" aria-controls="panelCar" tabindex="0" data-panel="Car"><span class="mt-ico">🚙</span>Машина</button>
+      <button type="button" class="menu-tab" id="tabUpgrade" role="tab" aria-selected="false" aria-controls="panelUpgrade" tabindex="-1" data-panel="Upgrade"><span class="mt-ico">🛠</span>Улучшения</button>
     </div>
 
     <div class="menu-panels">
-      <section class="menu-panel" id="panelMap" role="tabpanel" aria-label="Выбор карты">
+      <section class="menu-panel" id="panelMap" role="tabpanel" aria-labelledby="tabMap">
         <div class="panel-head"><span>ВЫБОР КАРТЫ</span><span class="panel-sub" id="mapCount">4 карты</span></div>
         <div class="pick-list" id="mapList"></div>
         <div class="map-facts" id="mapFacts"></div>
         <div class="panel-note" id="mapNote"></div>
       </section>
 
-      <section class="menu-panel show" id="panelCar" role="tabpanel" aria-label="Выбор машины">
+      <section class="menu-panel show" id="panelCar" role="tabpanel" aria-labelledby="tabCar">
         <div class="panel-head"><span>ГАРАЖ</span><span class="panel-sub" id="carCount">3 машины</span></div>
         <div class="pick-list" id="carList"></div>
         <div class="car-stats" id="carStats"></div>
@@ -546,7 +548,7 @@
         <div class="panel-note" id="carNote"></div>
       </section>
 
-      <section class="menu-panel" id="panelUpgrade" role="tabpanel" aria-label="Улучшения">
+      <section class="menu-panel" id="panelUpgrade" role="tabpanel" aria-labelledby="tabUpgrade">
         <div class="panel-head"><span>УЛУЧШЕНИЯ</span><span class="panel-sub" id="upgCarName">Пикап «Кавказ»</span></div>
         <div class="upg-wallet" id="upgWalletWrap">В кошельке: <b id="upgWallet">0</b><i class="coin"></i></div>
         <div class="upg-grid" id="upgGrid"></div>
@@ -555,7 +557,7 @@
     </div>
 
     <div class="menu-hint"><b>→</b> газ · <b>←</b> тормоз / задний ход · в полёте — наклон · <b>P</b> пауза · <b>R</b> заново</div>
-    <button type="button" class="btn primary" id="playBtn">Поехали!</button>
+    <button type="button" class="btn primary" id="playBtn" data-autofocus>Поехали!</button>
     <button type="button" class="btn ghost" id="continueBtn" hidden>Продолжить заезд</button>
     <div class="bestline">Рекорд карты: <b id="menuBest">0</b> м</div>
     <div class="menu-links">
@@ -578,7 +580,7 @@
     <p class="crash-tip" id="overTip">В полёте выравнивай машину газом и тормозом.</p>
     <div class="bestline">Рекорд карты: <b id="overBest">0</b> м</div>
     <div class="bestline sub">На этой машине: <b id="overComboBest">0</b> м</div>
-    <button type="button" class="btn primary" id="againBtn">Ещё раз</button>
+    <button type="button" class="btn primary" id="againBtn" data-autofocus>Ещё раз</button>
     <button type="button" class="btn ghost" id="menuBtn">В главное меню</button>
     <a class="portal-link full" id="exitOver" href="/" aria-label="Выйти на главную страницу игр">← Выйти на портал</a>
   </div>
@@ -588,7 +590,7 @@
   <div class="card" style="max-width:300px">
     <div class="over-title">Пауза</div>
     <p class="tagline" style="margin:6px 0 18px">Отдохни, горы подождут.</p>
-    <button type="button" class="btn primary" id="resumeBtn">Продолжить</button>
+    <button type="button" class="btn primary" id="resumeBtn" data-autofocus>Продолжить</button>
     <button type="button" class="btn ghost" id="restartBtn">Заново</button>
     <button type="button" class="btn ghost" id="quitBtn">В главное меню</button>
     <a class="portal-link full" id="exitPause" href="/" aria-label="Выйти на главную страницу игр">← Выйти на портал</a>
@@ -1290,33 +1292,67 @@
     if (!target || !target.closest) return false;
     return !!(target.isContentEditable || target.closest('.gacc-overlay, input, textarea, select, [contenteditable="true"]'));
   }
+  function isInteractiveTarget(target){
+    if (!target || !target.closest) return false;
+    return !!target.closest('button, a, input, select, textarea, [role="tab"], [role="button"], [contenteditable="true"]');
+  }
+
+  const pedalResetters = [];
+  function resetInputs(){
+    for (const k in keys) keys[k] = false;
+    setGas(false);
+    setBrake(false);
+    for (const reset of pedalResetters) reset();
+  }
 
   window.addEventListener('keydown', e => {
     if (isTextInputTarget(e.target)) return;
-    if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)) e.preventDefault();
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (accOpen) return;
+    if (e.key === 'Tab'){ trapDialogTab(e); return; }
+    if (isInteractiveTarget(e.target)) return;
+    if ((state === 'play' || state === 'pause') &&
+        ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     keys[e.code] = true;
 
-    if (isGasKey(e.code)){
-      if (state === 'menu' || state === 'over') startGame();
+    if (state === 'play' && isGasKey(e.code)){
+      e.preventDefault();
       unlockAudio();
       setGas(true);
       return;
     }
-    if (isBrakeKey(e.code)){
-      if (state === 'play'){ unlockAudio(); setBrake(true); }
+    if (state === 'play' && isBrakeKey(e.code)){
+      e.preventDefault();
+      unlockAudio();
+      setBrake(true);
       return;
     }
     if (e.code === 'KeyP' || e.code === 'Escape'){
-      if (state === 'play') pauseGame();
-      else if (state === 'pause') resumeGame();
+      if (state === 'play'){
+        e.preventDefault();
+        pauseGame();
+      }
+      else if (state === 'pause'){
+        e.preventDefault();
+        resumeGame();
+      }
       return;
     }
     if (e.code === 'KeyR'){
-      if (state !== 'menu') startGame();
+      if (state === 'play' || state === 'pause'){
+        e.preventDefault();
+        startGame();
+      }
       return;
     }
-    if (e.code === 'KeyM'){ toggleSound(); }
+    if (e.code === 'KeyM'){
+      if (state === 'play' || state === 'pause'){
+        e.preventDefault();
+        toggleSound();
+      }
+      return;
+    }
   });
 
   window.addEventListener('keyup', e => {
@@ -1324,20 +1360,35 @@
     if (isGasKey(e.code)) setGas(false);
     if (isBrakeKey(e.code)) setBrake(false);
   });
-  window.addEventListener('blur', () => { setGas(false); setBrake(false); });
+  window.addEventListener('blur', resetInputs);
 
   function bindPedal(el, on, off){
-    const down = e => { e.preventDefault(); unlockAudio(); el.classList.add('active'); on();
-      if (el.setPointerCapture && e.pointerId != null){ try{ el.setPointerCapture(e.pointerId); }catch(_){} } };
-    const up = e => { if (e) e.preventDefault(); el.classList.remove('active'); off(); };
+    let pointerId = null;
+    const reset = () => { pointerId = null; el.classList.remove('active'); off(); };
+    const down = e => {
+      e.preventDefault();
+      if (state !== 'play' && !(el.id === 'gasBtn' && state === 'menu')) return;
+      if (pointerId !== null) return;
+      if (e.pointerId != null) pointerId = e.pointerId;
+      unlockAudio();
+      el.classList.add('active');
+      on();
+      if (el.setPointerCapture && e.pointerId != null){ try{ el.setPointerCapture(e.pointerId); }catch(_){} }
+    };
+    const up = e => {
+      if (e && e.pointerId != null && pointerId !== null && e.pointerId !== pointerId) return;
+      if (e) e.preventDefault();
+      reset();
+    };
+    pedalResetters.push(reset);
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
     el.addEventListener('pointerleave', up);
     el.addEventListener('contextmenu', e => e.preventDefault());
   }
-  bindPedal($('gasBtn'),   () => { if (state==='menu'||state==='over') startGame(); if (state==='play') setGas(true); }, () => setGas(false));
-  bindPedal($('brakeBtn'), () => { if (state==='play') setBrake(true); }, () => setBrake(false));
+  bindPedal($('gasBtn'), () => { if (state === 'menu') startGame(); if (state === 'play') setGas(true); }, () => setGas(false));
+  bindPedal($('brakeBtn'), () => { if (state === 'play') setBrake(true); }, () => setBrake(false));
 
   /* ======================= звук ======================= */
   const audio = {
@@ -3910,12 +3961,50 @@
     }
   }
 
+  let menuFocusSavedSelector = '';
+  function captureMenuFocus(){
+    const el = document.activeElement;
+    if (!el || !el.closest || !el.closest('#menu')){
+      menuFocusSavedSelector = '';
+      return '';
+    }
+    let sel = el.id ? '#' + el.id : '';
+    if (!sel && el.closest('.menu-tab[data-panel]')){
+      sel = '.menu-tab[data-panel="' + el.closest('.menu-tab[data-panel]').dataset.panel + '"]';
+    }
+    if (!sel && el.closest('[data-buy]')) sel = '[data-buy="' + el.closest('[data-buy]').dataset.buy + '"]';
+    if (!sel && el.closest('[data-map]')) sel = '[data-map="' + el.closest('[data-map]').dataset.map + '"]';
+    if (!sel && el.closest('[data-car]')) sel = '[data-car="' + el.closest('[data-car]').dataset.car + '"]';
+    menuFocusSavedSelector = sel;
+    return sel;
+  }
+  function focusMenuSelector(selector){
+    let el = selector ? document.querySelector(selector) : null;
+    if (el && (el.disabled || el.hidden)) el = null;
+    if (!el){
+      const panel = document.querySelector('.menu-panel.show');
+      el = panel ? getFocusable(panel)[0] : null;
+    }
+    if (!el) el = document.querySelector('.menu-tab.active');
+    if (!el) return false;
+    try { el.focus({preventScroll:true}); } catch(_) { try { el.focus(); } catch(__) { return false; } }
+    return true;
+  }
+  function restoreMenuFocus(selector){
+    const sel = selector || menuFocusSavedSelector;
+    menuFocusSavedSelector = '';
+    if (!sel) return false;
+    return focusMenuSelector(sel);
+  }
+
   function renderMenu(){
+    const focusSel = captureMenuFocus();
     renderMapPanel();
     renderCarPanel();
     renderUpgrades();
     syncBestLabels();
     updateContinueBtn();
+    restoreMenuFocus(focusSel);
   }
 
   function flashWallet(){
@@ -3949,6 +4038,7 @@
     refreshTuning();
     renderMenu();
     $('upgNote').textContent = 'Улучшение „' + b.name + '“ до уровня ' + (lvl + 1) + '. Эффект: ' + b.effect(lvl + 1) + '.';
+    restoreMenuFocus('[data-buy="' + b.id + '"]');
     beep(640, 0.10, 'triangle', 0.09);
     setTimeout(() => beep(920, 0.14, 'triangle', 0.08), 90);
     return true;
@@ -3965,6 +4055,7 @@
     state = 'menu';
     resetWorld();
     renderMenu();
+    restoreMenuFocus('[data-map="' + m.id + '"]');
     draw();
     beep(520, 0.1, 'sine', 0.06);
   }
@@ -3980,15 +4071,20 @@
     state = 'menu';
     resetWorld();
     renderMenu();
+    restoreMenuFocus('[data-car="' + c.id + '"]');
     draw();
     beep(520, 0.1, 'sine', 0.06);
   }
 
-  function setMenuPanel(name){
+  function setMenuPanel(name, focusTab){
     for (const t of document.querySelectorAll('.menu-tab')){
       const on = t.dataset.panel === name;
       t.classList.toggle('active', on);
       t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      if (on && focusTab){
+        try { t.focus(); } catch(_) {}
+      }
     }
     for (const p of document.querySelectorAll('.menu-panel'))
       p.classList.toggle('show', p.id === 'panel' + name);
@@ -3996,10 +4092,32 @@
     if (menu) menu.scrollTop = 0;
   }
 
+  function handleMenuTabKeydown(e){
+    const names = ['Map', 'Car', 'Upgrade'];
+    const current = (e.currentTarget && e.currentTarget.dataset.panel) || 'Car';
+    let idx = names.indexOf(current);
+    if (idx < 0) idx = 0;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') idx = (idx + 1) % names.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') idx = (idx - 1 + names.length) % names.length;
+    else if (e.key === 'Home') idx = 0;
+    else if (e.key === 'End') idx = names.length - 1;
+    else return;
+    e.preventDefault();
+    setMenuPanel(names[idx], false);
+    const tab = document.getElementById('tab' + names[idx]);
+    if (tab) tab.focus();
+  }
+
   renderMenu();
-  for (const t of document.querySelectorAll('.menu-tab'))
+  for (const t of document.querySelectorAll('.menu-tab')){
     t.addEventListener('click', () => setMenuPanel(t.dataset.panel));
-  $('toUpgrade').addEventListener('click', () => setMenuPanel('Upgrade'));
+    t.addEventListener('keydown', handleMenuTabKeydown);
+  }
+  $('toUpgrade').addEventListener('click', () => {
+    setMenuPanel('Upgrade');
+    const tab = $('tabUpgrade');
+    if (tab) tab.focus();
+  });
   $('mapList').addEventListener('click', e => {
     const b = e.target.closest('[data-map]');
     if (b) selectMap(b.dataset.map);
@@ -4040,11 +4158,11 @@
     refreshTuning();
     resetWorld();
     state = 'menu';
-    syncHudActions();
     $('over').classList.remove('show');
     $('paused').classList.remove('show');
     $('menu').classList.add('show');
     $('menu').scrollTop = 0;
+    syncHudActions();
     $('resetProgress').textContent = 'Сбросить прогресс';
     renderMenu();
     updateHud();
@@ -4065,7 +4183,81 @@
     resetProgress();
   });
 
-  /* ======================= экраны ======================= */
+  /* ======================= экраны и диалоги ======================= */
+  const GAME_LAYER_SELECTORS = ['#c','#hud','.hud-actions','#fuelWrap','#speedo','#airHint','#pedals'];
+  let accOpen = false;
+  let activeDialogId = null;
+  let lastFocusBeforeDialog = null;
+
+  function setGameLayerInert(hidden){
+    for (const sel of GAME_LAYER_SELECTORS){
+      for (const el of document.querySelectorAll(sel)){
+        if (hidden){
+          if ('inert' in el) el.inert = true;
+          else el.setAttribute('inert', '');
+          el.setAttribute('aria-hidden', 'true');
+        } else {
+          if ('inert' in el) el.inert = false;
+          else el.removeAttribute('inert');
+          el.removeAttribute('aria-hidden');
+        }
+      }
+    }
+  }
+
+  function getFocusable(root){
+    if (!root || !root.querySelectorAll) return [];
+    const selector = 'a[href], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]), ' +
+      'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(root.querySelectorAll(selector)).filter(el =>
+      !el.hidden && el.getAttribute('aria-hidden') !== 'true' &&
+      el.getClientRects().length > 0
+    );
+  }
+
+  function focusDialogInitial(dialog){
+    if (!dialog) return false;
+    const items = getFocusable(dialog);
+    if (!items.length) return false;
+    const preferred = dialog.querySelector('[data-autofocus]');
+    const target = (preferred && items.indexOf(preferred) !== -1) ? preferred : items[0];
+    try { target.focus({preventScroll:true}); }
+    catch(_) { try { target.focus(); } catch(__) { return false; } }
+    return true;
+  }
+
+  function focusGameSurface(){
+    const surface = $('c');
+    if (!surface) return false;
+    try { surface.focus({preventScroll:true}); }
+    catch(_) { try { surface.focus(); } catch(__) { return false; } }
+    return true;
+  }
+
+  function trapDialogTab(e){
+    if (e.key !== 'Tab') return;
+    const root = activeDialogId ? $(activeDialogId) : null;
+    if (!root) return;
+    const items = getFocusable(root);
+    if (!items.length){ e.preventDefault(); return; }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const idx = items.indexOf(document.activeElement);
+    if (e.shiftKey){
+      if (idx <= 0){ e.preventDefault(); last.focus(); }
+    } else if (idx === -1 || idx === items.length - 1){
+      e.preventDefault(); first.focus();
+    }
+  }
+
+  function visibleGameDialogId(){
+    for (const id of ['over', 'paused', 'menu']){
+      const el = $(id);
+      if (el && el.classList.contains('show')) return id;
+    }
+    return null;
+  }
+
   function syncOverlayA11y(){
     for (const id of ['menu', 'over', 'paused']){
       const el = $(id);
@@ -4076,12 +4268,45 @@
       else if (shown) el.removeAttribute('inert');
       else el.setAttribute('inert', '');
     }
+    const anyGameDialog = !!(visibleGameDialogId());
+    setGameLayerInert(anyGameDialog || accOpen);
+
+    const next = visibleGameDialogId();
+    if (next !== activeDialogId){
+      if (!next){
+        const prev = lastFocusBeforeDialog;
+        activeDialogId = null;
+        lastFocusBeforeDialog = null;
+        if (!accOpen){
+          if (prev && document.contains(prev) && !prev.closest('.overlay') &&
+              !prev.closest('[inert]')){
+            try { prev.focus({preventScroll:true}); } catch(_) { focusGameSurface(); }
+          } else {
+            focusGameSurface();
+          }
+        }
+      } else {
+        if (!activeDialogId){
+          const cur = document.activeElement;
+          lastFocusBeforeDialog = (cur && cur !== document.body && !cur.closest('.overlay')) ? cur : null;
+        }
+        activeDialogId = next;
+        if (!accOpen) focusDialogInitial($(next));
+      }
+    }
   }
+
+  window.addEventListener('games-account-modal', e => {
+    accOpen = !!(e.detail && e.detail.open);
+    syncOverlayA11y();
+  });
 
   function syncHudActions(){
     const pauseBtn = $('pauseBtn');
     if (pauseBtn) pauseBtn.disabled = !(state === 'play' || state === 'pause');
     document.body.classList.toggle('menu-open', state === 'menu');
+    document.body.classList.toggle('over-open', state === 'over');
+    document.body.classList.toggle('pause-open', state === 'pause');
     syncOverlayA11y();
   }
 
@@ -4216,6 +4441,7 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden){
+      resetInputs();
       if (state === 'play') pauseGame();
       else if (state === 'pause') saveCheckpoint();
     }
