@@ -152,8 +152,8 @@ class HillClimbContractTests(unittest.TestCase):
         # но оставаться в разумных пределах управляемости.
         air_match = re.search(r"const AIR_TORQUE\s*=\s*([\d.]+);", self.html)
         self.assertIsNotNone(air_match)
-        self.assertGreaterEqual(float(air_match.group(1)), 6.0)
-        self.assertLessEqual(float(air_match.group(1)), 7.0)
+        self.assertGreaterEqual(float(air_match.group(1)), 8.4)
+        self.assertLessEqual(float(air_match.group(1)), 8.8)
         reaction_match = re.search(r"const ENGINE_REACTION\s*=\s*([\d.]+);", self.html)
         self.assertIsNotNone(reaction_match)
         self.assertGreaterEqual(float(reaction_match.group(1)), 0.24)
@@ -214,6 +214,70 @@ class HillClimbContractTests(unittest.TestCase):
         )
         self.assertIn("fuel = Math.min(100, fuel + CAN_REFILL);", self.html)
         self.assertIn("fuel < 20", self.html)
+        # Канистры раздвинуты, а расход растёт умереннее: к 1800 м максимум ×1,35.
+        self.assertEqual(self._const_number("CAN_FIRST_X"), 4400)
+        self.assertEqual(self._const_number("CAN_GAP_MIN"), 6400)
+        self.assertEqual(self._const_number("CAN_GAP_EXTRA"), 1600)
+        self.assertRegex(
+            self.html,
+            r"const fuelDrainMul\s*=\s*1\s*\+\s*0\.35\s*\*\s*smoothstep\(0,\s*1800,\s*m\);",
+        )
+        self.assertNotRegex(
+            self.html, r"1\s*\+\s*0\.5\s*\*\s*smoothstep\(0,\s*1800,\s*m\)"
+        )
+
+    def test_fuel_hud_shows_reserve_meters_tiers_and_accessible_alerts(self) -> None:
+        meter = re.search(r"<[^>]*id=\"fuelMeter\"[^>]*>", self.html)
+        self.assertIsNotNone(meter)
+        tag = meter.group(0)
+        for attr in (
+            'role="meter"',
+            'aria-valuemin="0"',
+            'aria-valuemax="100"',
+            'aria-valuenow="100"',
+            'aria-label="Топливо"',
+        ):
+            self.assertIn(attr, tag)
+        self.assertIn('id="fuelMeters"', self.html)
+        self.assertIn("Мало топлива", self.html)
+        announce = re.search(r"<[^>]*id=\"fuelAnnounce\"[^>]*>", self.html)
+        self.assertIsNotNone(announce)
+        self.assertIn('role="status"', announce.group(0))
+        self.assertIn('aria-live="polite"', announce.group(0))
+        # Остаток показывается в метрах запаса: round(fuel/100 * запас хода).
+        reserve = re.search(r"function fuelReserveM\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(reserve)
+        body = reserve.group(1)
+        self.assertIn("Math.round((fuel/100) * fullRangeM)", body)
+        self.assertIn("PX_PER_M", body)
+        # Четыре ступени цвета: >55 зелёный, 35–55 жёлтый, 15–35 оранжевый, <15 красный.
+        tier = re.search(r"function fuelTier\(f\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(tier)
+        tb = tier.group(1)
+        self.assertRegex(tb, r"f\s*>\s*55")
+        self.assertRegex(tb, r"f\s*>=\s*35")
+        self.assertRegex(tb, r"f\s*>=\s*15")
+        self.assertIn("'green'", tb)
+        self.assertIn("'yellow'", tb)
+        self.assertIn("'orange'", tb)
+        self.assertIn("'red'", tb)
+        for color in ("green", "yellow", "orange", "red"):
+            self.assertRegex(self.html, rf"\.fuelFill\.tier-{color}\s*\{{")
+        # Текст «Мало топлива» появляется при <22 %, не только цветом.
+        self.assertRegex(self.html, r"const low\s*=\s*f\s*<\s*22;")
+        self.assertRegex(self.html, r"ui\.fuelWarn\.hidden\s*=\s*!low;")
+        # Объявление для скринридера только на порогах 25/10/0 %.
+        self.assertRegex(
+            self.html,
+            r"const fuelStage\s*=\s*fuel\s*<=\s*0\s*\?\s*3\s*:\s*"
+            r"\(fuel\s*<=\s*10\s*\?\s*2\s*:\s*\(fuel\s*<=\s*25\s*\?\s*1\s*:\s*0\)\);",
+        )
+        self.assertIn("announceFuel(fuelStage)", self.html)
+        ann = re.search(r"function announceFuel\(stage\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(ann)
+        self.assertIn("Топливо закончилось", ann.group(1))
+        self.assertIn("Мало топлива", ann.group(1))
+        self.assertIn("fuelWarnStage = 0", self.html)
 
     def test_hud_shows_distance_to_next_canister(self) -> None:
         fuel_block = re.search(
@@ -242,6 +306,11 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertRegex(text, r"3\s*%/с")
         self.assertRegex(text, r"25\s*[–-]\s*35")
         self.assertIn("до канистры", text)
+        self.assertRegex(text, r"160\s*[–-]\s*200")
+        self.assertIn("104", text)
+        self.assertIn("запас", text)
+        self.assertIn("мало топлива", text)
+        self.assertRegex(text, r"25\s*%,\s*10\s*% и 0\s*%")
 
     def test_crater_map_is_low_gravity_with_own_theme_and_terrain(self) -> None:
         self.assertIn("id:'crater'", self.html)
@@ -291,6 +360,18 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("camera.lookY", block)
         # Компенсация отставания сглаживания: на скорости камера не съезжает назад.
         self.assertRegex(block, r"car\.x \+ camera\.look \+ car\.vx/kx")
+        # Вертикальное ведение зависит от высоты экрана и зума (длинные полёты Кратера).
+        self.assertNotIn("clamp(leadY, -48, 48)", block)
+        self.assertIn("clamp(car.vy*0.14, -0.30*vh/z, 0.18*vh/z)", block)
+        self.assertIn("clamp(-car.av*14, -0.10*vh/z, 0.10*vh/z)", block)
+        self.assertRegex(block, r"1 - 0\.03\*speedNorm - \(air \? 0\.06 : 0\)")
+        self.assertRegex(block, r"activeMap\.gravity \|\| 1\) < 0\.6")
+        self.assertIn("fit *= 0.92", block)
+        # На 844×390 в Кратере при vy=-800 машина остаётся в кадре (leadY >= -120 px).
+        zoom_crater_air = 0.6624 * (1 - 0.06)
+        lead = max(-0.30 * 390 / zoom_crater_air, min(0.18 * 390 / zoom_crater_air, -800 * 0.14))
+        self.assertGreaterEqual(lead, -120)
+        self.assertLessEqual(lead, -100)
 
     def test_readme_documents_crater_and_camera(self) -> None:
         text = self.readme
@@ -436,14 +517,64 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn(".menu-tagline,.menu-hint{display:none}", block)
         self.assertIn("max-height:calc(100dvh - 16px)", block)
 
-    def test_crash_contact_drops_hard_landing_reason(self) -> None:
-        start = self.html.index("function crashFromContact()")
+    def test_body_contact_points_and_honest_crash_reasons(self) -> None:
+        points = re.findall(
+            r"\{\s*lx:\s*(-?\d+)\s*,\s*ly:\s*(-?\d+)\s*,\s*kind:\s*'(head|roof|bumper)'\s*\}",
+            self.html,
+        )
+        got = {(kind, int(lx), int(ly)) for lx, ly, kind in points}
+        expected = {
+            ("head", 2, -40),
+            ("roof", -4, -34),
+            ("roof", -24, -30),
+            ("bumper", 54, -10),
+            ("bumper", -54, -12),
+        }
+        self.assertTrue(expected.issubset(got), got)
+        self.assertIn("const BODY_POINTS", self.html)
+        depth = self._const_number("CRASH_DEPTH")
+        self.assertGreaterEqual(depth, 2.0)
+        self.assertLessEqual(depth, 3.0)
+        self.assertEqual(self._const_number("HARD_LANDING_SPEED"), 700)
+        self.assertAlmostEqual(self._const_number("HARD_LANDING_WINDOW"), 0.12, places=3)
+        check_start = self.html.index("function checkCrash()")
+        check_end = self.html.index("function crashFromContact", check_start)
+        check_block = self.html[check_start:check_end]
+        self.assertIn("BODY_POINTS", check_block)
+        self.assertIn("CRASH_DEPTH", check_block)
+        self.assertIn("crashFromContact(", check_block)
+        start = self.html.index("function crashFromContact(")
         end = self.html.index("function updateBestsForDistance", start)
         block = self.html[start:end]
         self.assertIn("Переворот", block)
         self.assertIn("Кузов задел землю", block)
-        self.assertNotIn("Жёсткое приземление", self.html)
+        self.assertIn("Жёсткое приземление", block)
         self.assertIn("Бензин закончился", self.html)
+        # Наклон причины считается относительно склона, а не в мировых координатах.
+        self.assertIn("terrainSlope", block)
+        self.assertIn("Math.sin(car.a - slopeA)", block)
+        self.assertRegex(block, r"rel\s*>\s*0\.8")
+        # «Жёсткое приземление» — только крыша/голова, vn>700 и первые 0,12 с.
+        self.assertRegex(
+            block, r"point\.kind === 'head' \|\| point\.kind === 'roof'"
+        )
+        self.assertRegex(block, r"vn\s*>\s*HARD_LANDING_SPEED")
+        self.assertRegex(block, r"sinceLanding\s*<=\s*HARD_LANDING_WINDOW")
+        self.assertNotRegex(self.html, r"speed\s*>\s*900\s*&&\s*car\.vy\s*>\s*300")
+        # Старая проверка одной точкой головы убрана из updateGame.
+        update_start = self.html.index("function updateGame(dt)")
+        update_end = self.html.index("const ui = {", update_start)
+        update_block = self.html[update_start:update_end]
+        self.assertIn("checkCrash()", update_block)
+        self.assertNotIn("headPoint()", update_block)
+
+    def test_readme_documents_honest_crash_rules(self) -> None:
+        text = self.readme.lower()
+        self.assertIn("жёсткое приземление", text)
+        self.assertIn("крыш", text)
+        self.assertIn("голов", text)
+        self.assertIn("бампер", text)
+        self.assertIn("склон", text)
 
     def test_air_coin_arcs_use_existing_rng(self) -> None:
         start = self.html.index("function ensureSpawns")
@@ -500,15 +631,27 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("activeMap.coinBonus", self.html)
 
     def test_air_time_and_flip_rewards_contract(self) -> None:
-        for name, lo, hi in (
-            ("AIR_TIME_STEP", 0.5, 2.0),
-            ("AIR_TIME_REWARD", 5, 50),
-            ("AIR_FLIP_REWARD", 50, 250),
+        for name, value in (
+            ("AIR_TIME_REWARD", 10),
+            ("AIR_FLIP_REWARD", 100),
+            ("AIR_SPECIAL_FLIP_REWARD", 250),
+            ("AIR_FLIP_LIMIT_FLIGHT", 2),
+            ("AIR_FLIP_LIMIT_RUN", 6),
         ):
-            match = re.search(rf"const {name}\s*=\s*([\d.]+);", self.html)
-            self.assertIsNotNone(match, name)
-            self.assertGreaterEqual(float(match.group(1)), lo)
-            self.assertLessEqual(float(match.group(1)), hi)
+            self.assertAlmostEqual(self._const_number(name), value, places=3)
+        self.assertGreaterEqual(self._const_number("AIR_TIME_STEP"), 0.5)
+        self.assertLessEqual(self._const_number("AIR_TIME_STEP"), 2.0)
+        # airMul = 1 + 0.75 * min(4, distance/600); на картах gravity<1 ещё ×0.6.
+        mul = re.search(r"function airRewardMul\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(mul)
+        mb = mul.group(1)
+        self.assertRegex(
+            mb, r"1\s*\+\s*0\.75\s*\*\s*Math\.min\(4,\s*Math\.max\(0,\s*distance\)\s*/\s*600\)"
+        )
+        self.assertRegex(mb, r"activeMap\.gravity \|\| 1\)\s*<\s*1\s*\?\s*0\.6\s*:\s*1")
+        amount = re.search(r"function airRewardAmount\(base\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(amount)
+        self.assertIn("Math.round(base * airRewardMul())", amount.group(1))
         award = re.search(
             r"function awardAirBonus\(([^)]*)\)\{(.*?)\n  \}", self.html, re.S
         )
@@ -518,14 +661,25 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("checkpointDirty = true", body)
         self.assertNotIn("totalCoins", body)
         self.assertIn("floaters.push", body)
-        self.assertIn("awardAirBonus(AIR_TIME_REWARD, 'Полёт')", self.html)
-        self.assertIn("awardAirBonus(AIR_FLIP_REWARD, 'Оборот')", self.html)
+        self.assertRegex(
+            self.html, r"awardAirBonus\(airRewardAmount\(AIR_TIME_REWARD\),\s*'Полёт'\)"
+        )
+        self.assertRegex(
+            self.html, r"awardAirBonus\(airRewardAmount\(AIR_FLIP_REWARD\),\s*'Оборот'\)"
+        )
+        self.assertRegex(
+            self.html,
+            r"awardAirBonus\(airRewardAmount\(AIR_SPECIAL_FLIP_REWARD\),\s*'Особый оборот'\)",
+        )
         update_start = self.html.index("function updateGame(dt)")
         update_end = self.html.index("const ui = {", update_start)
         update_block = self.html[update_start:update_end]
         self.assertIn("airSpinAngle", update_block)
         self.assertIn("airFlipsPaid", update_block)
         self.assertIn("airNextPay", update_block)
+        self.assertIn("flipsPaidRun", update_block)
+        self.assertIn("AIR_FLIP_LIMIT_FLIGHT", update_block)
+        self.assertIn("AIR_FLIP_LIMIT_RUN", update_block)
         self.assertIn("Math.PI*2", update_block)
         self.assertIn("runAirTime += dt", update_block)
         reset_start = self.html.index("function resetWorld(cp)")
@@ -533,11 +687,53 @@ class HillClimbContractTests(unittest.TestCase):
             "/* ======================= генерация монет", reset_start
         )
         reset_block = self.html[reset_start:reset_end]
-        for var in ("airSpinAngle", "airFlipsPaid", "airNextPay", "airPrevAngle"):
+        for var in (
+            "airSpinAngle",
+            "airFlipsPaid",
+            "airNextPay",
+            "airPrevAngle",
+            "flipsPaidRun",
+        ):
             self.assertIn(var, reset_block)
         over_start = self.html.index("function showOver()")
         over_end = self.html.index("function pauseGame()", over_start)
         self.assertIn("runAirTime", self.html[over_start:over_end])
+        # Калибровка: на старте обычный оборот 100, особый 250, в Кратере ×0,6;
+        # длинный полёт ~900 м с двумя оборотами даёт сотни монет, а не тысячи.
+        self.assertAlmostEqual(1 + 0.75 * min(4, 900 / 600), 2.125)
+        self.assertEqual(round(100 * 1.0 * 0.6), 60)
+        self.assertEqual(round(250 * 1.0 * 0.6), 150)
+        long_flight = round((4 * 10 + 100 + 250) * (1 + 0.75 * min(4, 900 / 600)))
+        self.assertGreaterEqual(long_flight, 400)
+        self.assertLessEqual(long_flight, 1500)
+        self.assertGreaterEqual(round(10 * 1.0), 5)
+        self.assertLessEqual(round(10 * 1.0), 210)
+
+    def test_air_torque_scales_with_gravity_and_damping(self) -> None:
+        self.assertAlmostEqual(self._const_number("AIR_TORQUE"), 8.6, places=2)
+        start = self.html.index("function physics(dt)")
+        end = self.html.index("/* ======================= столкновения", start)
+        block = self.html[start:end]
+        self.assertRegex(
+            block,
+            r"const alpha = tune\.airTorque \* Math\.sqrt\(activeMap\.gravity \|\| 1\);",
+        )
+        self.assertIn("car.av -= alpha*dt;", block)
+        self.assertIn("car.av += alpha*dt;", block)
+        self.assertNotIn("tune.airTorque*dt", block)
+        self.assertIn("car.av *= Math.exp(-0.45*dt);", block)
+        self.assertNotIn("Math.exp(-0.7*dt)", block)
+        air_state_start = self.html.index("function getAirState()")
+        air_state_end = self.html.index("function physics(dt)", air_state_start)
+        air_state = self.html[air_state_start:air_state_end]
+        self.assertRegex(air_state, r"Math\.sqrt\(activeMap\.gravity \|\| 1\)")
+        # Короткий импульс 150 мс даёт ~1,29 рад/с на обычной карте и ~0,80 в Кратере.
+        alpha_normal = 8.6 * (1.0 ** 0.5)
+        alpha_crater = 8.6 * (0.38 ** 0.5)
+        self.assertGreater(alpha_normal * 0.15, 1.0)
+        self.assertLess(alpha_normal * 0.15, 1.6)
+        self.assertGreater(alpha_crater * 0.15, 0.60)
+        self.assertLess(alpha_crater * 0.15, 1.1)
 
     def test_readme_describes_air_rewards_and_tiers(self) -> None:
         text = self.readme.lower()
@@ -545,6 +741,37 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("дуг", text)
         self.assertIn("полёт +10", text)
         self.assertIn("оборот +100", text)
+        self.assertIn("особый оборот", text)
+        self.assertIn("250", text)
+        self.assertIn("2 оборота за полёт", text)
+        self.assertIn("6 за заезд", text)
+        self.assertIn("0,6", text)
+
+    def test_alps_slopes_and_terrain_difficulty_are_passable(self) -> None:
+        alps_start = self.html.index("id:'alps'")
+        alps_end = self.html.index("id:'crater'", alps_start)
+        alps = self.html[alps_start:alps_end]
+        grip_match = re.search(r"grip:([\d.]+)", alps)
+        self.assertIsNotNone(grip_match)
+        grip = float(grip_match.group(1))
+        self.assertGreaterEqual(grip, 0.94)
+        self.assertLessEqual(grip, 0.95)
+        hills_match = re.search(r"hills:\[(\[.*?\])\]", alps, re.S)
+        self.assertIsNotNone(hills_match)
+        hills = re.findall(
+            r"\[([\d.]+),([\d.]+),([\d.]+)\]", hills_match.group(1)
+        )
+        self.assertGreaterEqual(len(hills), 3)
+        max_tan = sum(float(a) * float(k) for a, k, _ in hills)
+        self.assertLessEqual(max_tan, 0.92)
+        mu = self._const_number("MU")
+        self.assertLessEqual(max_tan * 1.25, grip * mu * 1.03)
+        self.assertRegex(
+            self.html,
+            r"const terrainMul = 1 \+ 0\.25 \* smoothstep\(80, 2200, m\);",
+        )
+        self.assertIn("1 + 0.25*smoothstep(80, 2200, (x - START_X)/PX_PER_M)", self.html)
+        self.assertNotIn("1 + 0.45", self.html)
 
     def test_pedals_are_reachable_through_overlay_background(self) -> None:
         overlay_show = re.search(r"\.overlay\.show\s*\{([^}]*)\}", self.html)
