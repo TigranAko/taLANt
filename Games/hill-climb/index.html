@@ -829,6 +829,8 @@
   const ENGINE_TORQUE = 25500;   // базовый суммарный момент на оба моста
   const ENGINE_OMEGA  = 98;      // рад/с — базовая отсечка
   const ENGINE_REACTION = 0.26;  // реактивный момент двигателя на кузов
+  const WHEELIE_TORQUE = 8.5;    // рад/с² — управляемый вили под газом на земле
+  const WHEELIE_MAX_ANGLE = 0.48; // рад (~27°) — предел наклона кузова к склону
   const BRAKE_TORQUE  = 42000;
   const MU            = 1.18;    // базовый коэффициент сцепления
   const AIR_TORQUE    = 8.6;     // управление наклоном в полёте (рад/с²)
@@ -1394,14 +1396,23 @@
         const step = 46 + srand()*14;
         const x0 = x + 40 + srand()*80;
         const x1 = x0 + step*(n-1);
-        const h = 60 + srand()*120;
+        const h = 45 + srand()*95;             // высота дуги 45–140 px
+        const apexLift = 35 + srand()*25;      // вершина на 35–60 px выше локального гребня
+        let ridgeY = Infinity;
+        for (let i=0;i<n;i++){
+          const rx = x0 + (x1 - x0)*(i/(n-1));
+          ridgeY = Math.min(ridgeY, terrainY(rx));
+        }
         for (let i=0;i<n;i++){
           const t = i/(n-1);
           const cx = x0 + (x1 - x0)*t;
           let value = coinValueAt(cx, true);
           if (i === Math.floor(n/2) && srand() < 0.55) value = nextCoinValue(value);
           const r = coinStyle(value).r;
-          const y = terrainY(cx) - r - 2 - h*4*t*(1-t);
+          const apexY = ridgeY - r - 2 - apexLift;
+          const groundY = terrainY(cx) - r - 2;
+          const edgeY = Math.min(groundY, apexY + h);
+          const y = apexY + (edgeY - apexY)*(1 - 4*t*(1-t));
           coins.push({ x:cx, y, got:false, phase:srange(0,6.28), value, air:true });
         }
       }
@@ -1805,6 +1816,19 @@
         for (const w of wheels) w.w = Math.sign(w.w)*Math.max(0, Math.abs(w.w) - dw);
       }
     }
+    // Управляемый вили: под газом на земле момент поднимает нос, слабеет со скоростью
+    // и усиливается с прокачкой двигателя; наклон ограничен относительно склона.
+    if (state === 'play' && gas && fuel > 0 && (wheels[0].grounded || wheels[1].grounded)){
+      const slopeA = Math.atan(terrainSlope(car.x));
+      const rel = Math.atan2(Math.sin(car.a - slopeA), Math.cos(car.a - slopeA));
+      if (rel > -WHEELIE_MAX_ANGLE){
+        const wheelieTorque = WHEELIE_TORQUE * (tune.engineTorque/ENGINE_TORQUE) *
+          clamp(1 - Math.abs(car.vx)/1100, 0.25, 1);
+        car.av -= wheelieTorque*dt;
+      } else if (car.av < 0){
+        car.av *= Math.exp(-9*dt);
+      }
+    }
     // Управление в полёте: газ задирает нос (отрицательный момент), тормоз опускает.
     // На низкой гравитации момент ослабляется пропорционально sqrt(gravity).
     if (state === 'play' && fuel > 0 && !wheels[0].grounded && !wheels[1].grounded){
@@ -1902,7 +1926,7 @@
             landingSound(impact, surfaceAt(w.x));
             spawnLandingDust(w, impact);
           }
-          if (impact > 560) shake = Math.max(shake, Math.min(1, impact/1700));
+          if (impact > 560) shake = Math.max(shake, Math.min(0.65, impact/1800));
         }
       }
       const N = Math.max(0, jn/dt);
@@ -2141,7 +2165,7 @@
     const ty = car.y - 18 + camera.lookY + car.vy/ky;
     camera.x = lerp(camera.x, tx, 1 - Math.exp(-kx*dt));
     camera.y = lerp(camera.y, ty, 1 - Math.exp(-ky*dt));
-    let fit = clamp(Math.min(vw/980, vh/580), 0.72, 1.4);
+    let fit = clamp(Math.min(vw/980, vh/560), 0.64, 1.35);
     if ((activeMap.gravity || 1) < 0.6) fit *= 0.92;
     const targetZoom = fit * (1 - 0.03*speedNorm - (air ? 0.06 : 0));
     camera.zoom = lerp(camera.zoom, targetZoom, 1 - Math.exp(-3.2*dt));
@@ -3639,8 +3663,8 @@
     drawSky();
 
     const z = camera.zoom;
-    const shakeX = shake>0 ? rand(-1,1)*shake*9 : 0;
-    const shakeY = shake>0 ? rand(-1,1)*shake*7 : 0;
+    const shakeX = shake>0 ? rand(-1,1)*shake*7 : 0;
+    const shakeY = shake>0 ? rand(-1,1)*shake*5 : 0;
 
     const hy = vh > vw ? 0.60 : 0.64;
     ctx.save();

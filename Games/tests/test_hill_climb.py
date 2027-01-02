@@ -1638,6 +1638,82 @@ class HillClimbContractTests(unittest.TestCase):
         for word in ("svg", "подсказк", "педал", "наклон", "шрифт", "контраст", "safe-area"):
             self.assertIn(word, text, word)
 
+    def test_wheelie_is_controllable_and_scales_with_upgrades(self) -> None:
+        torque = self._const_number("WHEELIE_TORQUE")
+        limit = self._const_number("WHEELIE_MAX_ANGLE")
+        self.assertGreaterEqual(torque, 8.0)
+        self.assertLessEqual(torque, 9.0)
+        self.assertGreaterEqual(limit, 0.40)
+        self.assertLessEqual(limit, 0.55)
+        start = self.html.index("function physics(dt)")
+        end = self.html.index("/* ======================= столкновения", start)
+        block = self.html[start:end]
+        # Затухание момента по скорости: clamp(1 - |vx|/1100, 0.25, 1).
+        self.assertRegex(
+            block,
+            r"WHEELIE_TORQUE[^;]*clamp\(1\s*-\s*Math\.abs\(car\.vx\)/1100,\s*0\.25,\s*1\)",
+        )
+        # Момент вили привязан к реактивному моменту/прокачке двигателя.
+        self.assertRegex(block, r"WHEELIE_TORQUE\s*\*\s*\(tune\.engineTorque/ENGINE_TORQUE\)")
+        # Наклон ограничен относительно склона: за пределом момент обнуляется.
+        self.assertIn("WHEELIE_MAX_ANGLE", block)
+        self.assertIn("terrainSlope", block)
+        self.assertRegex(block, r"car\.av\s*-=\s*wheelie[^;]*\*dt")
+        # Реактивный момент и разгон/торможение на месте.
+        self.assertIn("ENGINE_REACTION", block)
+        self.assertIn("brakeHold", block)
+        self.assertIn("reversing", block)
+        text = self.readme.lower()
+        self.assertIn("вили", text)
+        self.assertRegex(text, r"0[,.]40|0[,.]55|0[,.]4|0[,.]5")
+
+    def test_air_coin_arcs_height_and_local_ridge_lift(self) -> None:
+        start = self.html.index("function ensureSpawns")
+        end = self.html.index("/* ======================= ввод", start)
+        block = self.html[start:end]
+        self.assertIn("const h = 45 + srand()*95;", block)
+        self.assertNotIn("60 + srand()*120", block)
+        self.assertRegex(block, r"35\s*\+\s*srand\(\)\s*\*\s*25")
+        self.assertIn("air:true", block)
+        self.assertRegex(block, r"4\*t\*\(1-t\)|4\s*\*\s*t\s*\*\s*\(1\s*-\s*t\)")
+        self.assertIn("terrainY", block)
+        self.assertNotIn("Math.random", block)
+        # Чекпоинт хранит состояние ГПСЧ трассы.
+        self.assertIn("rng: rngState >>> 0", self.html)
+        self.assertIn("rng: (Number(raw.rng) >>> 0) || seed", self.html)
+
+    def test_shake_amplitudes_and_landing_impact_cap(self) -> None:
+        draw = self.html[self.html.index("function draw()"):self.html.index("/* ======================= частицы и сбор", self.html.index("function draw()"))]
+        self.assertIn("const shakeX = shake>0 ? rand(-1,1)*shake*7 : 0;", draw)
+        self.assertIn("const shakeY = shake>0 ? rand(-1,1)*shake*5 : 0;", draw)
+        self.assertNotIn("shake*9", draw)
+        self.assertIn("Math.min(0.65, impact/1800)", self.html)
+        self.assertNotIn("Math.min(1, impact/1700)", self.html)
+        self.assertEqual(self.html.count("shake = 1;"), 1)
+        crash_start = self.html.index("function doCrash(")
+        crash_end = self.html.index("\n  }", crash_start) + 4
+        self.assertIn("shake = 1;", self.html[crash_start:crash_end])
+
+    def test_mobile_zoom_fit_matches_viewport_contract(self) -> None:
+        start = self.html.index("function updateCamera(dt)")
+        end = self.html.index("рисование: небо", start)
+        block = self.html[start:end]
+        self.assertIn("let fit = clamp(Math.min(vw/980, vh/560), 0.64, 1.35);", block)
+        # Уже внедрённые поправки на Кратер и полёт сохранены.
+        self.assertIn("fit *= 0.92", block)
+        self.assertRegex(block, r"activeMap\.gravity \|\| 1\) < 0\.6")
+        self.assertRegex(block, r"1 - 0\.03\*speedNorm - \(air \? 0\.06 : 0\)")
+
+        def fit_for(vw: float, vh: float) -> float:
+            return max(0.64, min(1.35, min(vw / 980.0, vh / 560.0)))
+
+        self.assertAlmostEqual(fit_for(390, 844), 0.64, places=4)
+        self.assertAlmostEqual(fit_for(844, 390), 390 / 560, places=4)
+        self.assertGreater(fit_for(844, 390), 0.64)
+        self.assertLess(fit_for(844, 390), 0.72)
+        text = self.readme.lower()
+        self.assertIn("0,64", text)
+
 
 if __name__ == "__main__":
     unittest.main()
