@@ -984,10 +984,12 @@ class HillClimbContractTests(unittest.TestCase):
             ("AIR_TIME_REWARD", 10),
             ("AIR_FLIP_REWARD", 100),
             ("AIR_SPECIAL_FLIP_REWARD", 250),
-            ("AIR_FLIP_LIMIT_FLIGHT", 2),
-            ("AIR_FLIP_LIMIT_RUN", 6),
         ):
             self.assertAlmostEqual(self._const_number(name), value, places=3)
+        # Лимитов на оплачиваемые обороты нет: каждый полный оборот приносит награду.
+        self.assertNotIn("AIR_FLIP_LIMIT_FLIGHT", self.html)
+        self.assertNotIn("AIR_FLIP_LIMIT_RUN", self.html)
+        self.assertNotIn("flipsPaidRun", self.html)
         self.assertGreaterEqual(self._const_number("AIR_TIME_STEP"), 0.5)
         self.assertLessEqual(self._const_number("AIR_TIME_STEP"), 2.0)
         # airMul = 1 + 0.75 * min(4, distance/600); на картах gravity<1 ещё ×0.6.
@@ -1026,9 +1028,14 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("airSpinAngle", update_block)
         self.assertIn("airFlipsPaid", update_block)
         self.assertIn("airNextPay", update_block)
-        self.assertIn("flipsPaidRun", update_block)
-        self.assertIn("AIR_FLIP_LIMIT_FLIGHT", update_block)
-        self.assertIn("AIR_FLIP_LIMIT_RUN", update_block)
+        flip_start = update_block.index("if (flips > airFlipsPaid)")
+        flip_end = update_block.index("while (airEpisode >= airNextPay)", flip_start)
+        flip_block = update_block[flip_start:flip_end]
+        self.assertIn("for (let n = prevFlips + 1; n <= flips; n++)", flip_block)
+        self.assertNotIn("break", flip_block)
+        self.assertRegex(
+            flip_block, r"if\s*\(n\s*>=\s*2\)\s*\{\s*awardAirBonus\(airRewardAmount\(AIR_SPECIAL_FLIP_REWARD\)"
+        )
         self.assertIn("Math.PI*2", update_block)
         self.assertIn("runAirTime += dt", update_block)
         reset_start = self.html.index("function resetWorld(cp)")
@@ -1041,20 +1048,19 @@ class HillClimbContractTests(unittest.TestCase):
             "airFlipsPaid",
             "airNextPay",
             "airPrevAngle",
-            "flipsPaidRun",
         ):
             self.assertIn(var, reset_block)
         over_start = self.html.index("function showOver()")
         over_end = self.html.index("function pauseGame()", over_start)
         self.assertIn("runAirTime", self.html[over_start:over_end])
-        # Калибровка: на старте обычный оборот 100, особый 250, в Кратере ×0,6;
-        # длинный полёт ~900 м с двумя оборотами даёт сотни монет, а не тысячи.
+        # Калибровка: на старте первый оборот 100, второй и каждый следующий 250,
+        # в Кратере ×0,6. Без лимитов полёт с четырьмя оборотами оплачивает все.
         self.assertAlmostEqual(1 + 0.75 * min(4, 900 / 600), 2.125)
         self.assertEqual(round(100 * 1.0 * 0.6), 60)
         self.assertEqual(round(250 * 1.0 * 0.6), 150)
-        long_flight = round((4 * 10 + 100 + 250) * (1 + 0.75 * min(4, 900 / 600)))
+        long_flight = round((4 * 10 + 100 + 250 + 250 + 250) * (1 + 0.75 * min(4, 900 / 600)))
         self.assertGreaterEqual(long_flight, 400)
-        self.assertLessEqual(long_flight, 1500)
+        self.assertGreater(long_flight, 1500)
         self.assertGreaterEqual(round(10 * 1.0), 5)
         self.assertLessEqual(round(10 * 1.0), 210)
 
@@ -1092,8 +1098,10 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("оборот +100", text)
         self.assertIn("особый оборот", text)
         self.assertIn("250", text)
-        self.assertIn("2 оборота за полёт", text)
-        self.assertIn("6 за заезд", text)
+        self.assertIn("каждый следующий оборот", text)
+        self.assertIn("без лимит", text)
+        self.assertNotIn("2 оборота за полёт", text)
+        self.assertNotIn("6 за заезд", text)
         self.assertIn("0,6", text)
 
     def test_alps_slopes_and_terrain_difficulty_are_passable(self) -> None:

@@ -892,10 +892,8 @@
   const AIR_TORQUE    = 8.6;     // управление наклоном в полёте (рад/с²)
   const AIR_TIME_STEP = 1;       // секунд полёта до бонуса
   const AIR_TIME_REWARD = 10;    // монет за каждую секунду полёта
-  const AIR_FLIP_REWARD = 100;   // монет за полный оборот кузова
-  const AIR_SPECIAL_FLIP_REWARD = 250; // особый оборот — второй за один полёт
-  const AIR_FLIP_LIMIT_FLIGHT = 2;     // не более двух оплаченных оборотов за полёт
-  const AIR_FLIP_LIMIT_RUN = 6;        // не более шести оплаченных оборотов за заезд
+  const AIR_FLIP_REWARD = 100;   // монет за первый полный оборот кузова
+  const AIR_SPECIAL_FLIP_REWARD = 250; // особый оборот — второй и каждый следующий за полёт
   const FUEL_BASE_RATE = 3.0;    // % бака в секунду — постоянный расход в заезде (накат/холостой ход)
   const FUEL_GAS_EXTRA = 1.0;    // % бака в секунду — добавка под газом
   const FUEL_IDLE_RATE = FUEL_BASE_RATE;
@@ -1242,7 +1240,6 @@
   let airPrevAngle = 0;
   let airSpinAngle = 0;
   let airFlipsPaid = 0;
-  let flipsPaidRun = 0;
   let airNextPay = AIR_TIME_STEP;
   let runTopSpeed = 0;
   let landingSfxAt = -10;
@@ -1314,7 +1311,6 @@
     airPrevAngle = 0;
     airSpinAngle = 0;
     airFlipsPaid = 0;
-    flipsPaidRun = 0;
     airNextPay = AIR_TIME_STEP;
     runTopSpeed = 0;
     landingSfxAt = -10;
@@ -1340,7 +1336,6 @@
       coinsRun = Math.max(0, Math.floor(+cp.coinsRun || 0));
       distance = Math.max(0, +cp.distance || 0);
       reviveUsed = !!cp.reviveUsed;
-      flipsPaidRun = clamp(Math.floor(+cp.flipsPaidRun || 0), 0, AIR_FLIP_LIMIT_RUN);
       spawnIndex = Math.max(0, Math.floor(+cp.spawnIndex || 0));
       startX = START_X + distance*PX_PER_M;
       spawnCursor = startX + 420;
@@ -2265,7 +2260,6 @@
       fuel: clamp(f, 0, 100),
       coinsRun: Math.max(0, Math.floor(+raw.coinsRun || 0)),
       reviveUsed: !!raw.reviveUsed,
-      flipsPaidRun: clamp(Math.floor(+raw.flipsPaidRun || 0), 0, AIR_FLIP_LIMIT_RUN),
       seed,
       rng: (Number(raw.rng) >>> 0) || seed,
       spawnCursor: isFinite(+raw.spawnCursor) ? +raw.spawnCursor : 900,
@@ -2301,7 +2295,6 @@
       fuel: clamp(fuel, 0, 100),
       coinsRun: Math.max(0, Math.floor(coinsRun)),
       reviveUsed: !!reviveUsed,
-      flipsPaidRun: flipsPaidRun,
       seed: runSeed >>> 0,
       rng: rngState >>> 0,
       spawnCursor: spawnCursor,
@@ -4243,11 +4236,8 @@
         if (flips > airFlipsPaid){
           const prevFlips = airFlipsPaid;
           airFlipsPaid = flips;
-          const payUntil = Math.min(flips, AIR_FLIP_LIMIT_FLIGHT);
-          for (let n = prevFlips + 1; n <= payUntil; n++){
-            if (flipsPaidRun >= AIR_FLIP_LIMIT_RUN) break;
-            flipsPaidRun++;
-            if (n >= AIR_FLIP_LIMIT_FLIGHT){
+          for (let n = prevFlips + 1; n <= flips; n++){
+            if (n >= 2){
               awardAirBonus(airRewardAmount(AIR_SPECIAL_FLIP_REWARD), 'Особый оборот');
             } else {
               awardAirBonus(airRewardAmount(AIR_FLIP_REWARD), 'Оборот');
