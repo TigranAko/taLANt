@@ -8,6 +8,7 @@ GAME_DIR = ROOT / "Games" / "hill-climb"
 HTML_PATH = GAME_DIR / "index.html"
 README_PATH = GAME_DIR / "README.md"
 ACCOUNT_JS_PATH = ROOT / "Games" / "static" / "account.js"
+PORTAL_PATH = ROOT / "Games" / "static" / "index.html"
 
 NEW_TITLE = "Горный заезд"
 OLD_TITLE_MARKERS = ("hill climb racing", "hill climb")
@@ -1995,6 +1996,161 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("hcr_upgrades", text)
         self.assertIn("hcr_*", text)
         self.assertIn("gamesaccount", text)
+
+    def test_map_and_car_cards_show_art_goal_record_tags_and_wrap(self) -> None:
+        # Мини-превью карт и крупные иллюстрации машин рисуются кодом/инлайн-SVG.
+        self.assertIn("function mapPreview(", self.html)
+        self.assertIn("function carIllustration(", self.html)
+        for map_id in ("caucasus", "dunes", "alps", "crater"):
+            self.assertIn(f".map-thumb-{map_id}{{", self.html, map_id)
+        self.assertIn(".map-preview{", self.html)
+        self.assertIn(".pick-tags{", self.html)
+        self.assertIn("flex-wrap:wrap", self._css_block(self.html, ".pick-tags{"))
+        # У машины крупная иллюстрация, а не эмодзи-квадрат 46×46.
+        car_thumb = re.search(r"\.pick-art\.car-thumb\{([^}]*)\}", self.html)
+        self.assertIsNotNone(car_thumb)
+        width = re.search(r"width:(\d+)px", car_thumb.group(1))
+        height = re.search(r"height:(\d+)px", car_thumb.group(1))
+        self.assertIsNotNone(width)
+        self.assertIsNotNone(height)
+        self.assertGreaterEqual(int(width.group(1)), 56)
+        self.assertGreaterEqual(int(height.group(1)), 48)
+        # Описания карточек не обрезаются многоточием.
+        info_span = re.search(r"\.pick-info span\{([^}]*)\}", self.html)
+        self.assertIsNotNone(info_span)
+        self.assertNotIn("text-overflow:ellipsis", info_span.group(1))
+        self.assertNotIn("white-space:nowrap", info_span.group(1))
+        self.assertIn("overflow-wrap:anywhere", info_span.group(1))
+        # Одинаковые бесполезные факты убраны; вместо них сравнимые теги.
+        self.assertNotIn("['Длина','Бесконечная']", self.html)
+        self.assertNotIn("['Канистры','Полный бак']", self.html)
+        self.assertNotIn("бак 100", self.html)
+        tags = re.search(r"function mapTags\(m\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(tags)
+        for marker in ("Сцепление", "Рельеф", "Гравитация", "Доход", "grip", "gravity", "coinBonus"):
+            self.assertIn(marker, tags.group(1), marker)
+        map_render = re.search(r"function renderMapPanel\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(map_render)
+        for marker in ("mapPreview(m)", "mapTags(m)", "goalForMap(m, best)", "Цель:", "Рекорд:", "icon(m.icon)"):
+            self.assertIn(marker, map_render.group(1), marker)
+        car_tags = re.search(r"function carTags\(c\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(car_tags)
+        for marker in ("Момент", "Сцепление", "Воздух", "Реверс", "Подвеска"):
+            self.assertIn(marker, car_tags.group(1), marker)
+        car_render = re.search(r"function renderCarPanel\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(car_render)
+        for marker in ("carIllustration(c)", "carTags(c)", "c.desc", "icon("):
+            self.assertIn(marker, car_render.group(1), marker)
+
+    def test_canvas_halo_floaters_clamp_horizon_and_hud_digits(self) -> None:
+        self.assertIn("function drawCarHalo()", self.html)
+        car_start = self.html.index("function drawCar()")
+        car_end = self.html.index("const COIN_STYLES", car_start)
+        self.assertIn("drawCarHalo()", self.html[car_start:car_end])
+        halo_start = self.html.index("function drawCarHalo()")
+        halo_end = self.html.index("function drawCar()", halo_start)
+        halo = self.html[halo_start:halo_end]
+        self.assertIn("strokeStyle", halo)
+        self.assertIn("rgba(5,10,18", halo)
+        # Всплывающие подписи прижимаются к краям экрана с учётом DPR/камеры/масштаба.
+        self.assertIn("FLOATER_EDGE = 10", self.html)
+        floaters = re.search(r"function drawFloaters\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(floaters)
+        for marker in ("measureText", "getTransform", "FLOATER_EDGE", "dpr", "clamp"):
+            self.assertIn(marker, floaters.group(1), marker)
+        # Лёгкая дымка у горизонта.
+        self.assertIn("function drawHorizonMist()", self.html)
+        sky_start = self.html.index("function drawSky()")
+        sky_end = self.html.index("function cloudSprite()", sky_start)
+        self.assertIn("drawHorizonMist()", self.html[sky_start:sky_end])
+        # Крупные цифры HUD с тенью/обводкой; крупнее иконки и счётчики улучшений.
+        self.assertRegex(self.html, r"#dist,#coins,#goal,#best\{[^}]*text-shadow")
+        self.assertRegex(self.html, r"#speedVal\{[^}]*text-shadow")
+        upg_ico = re.search(r"\.upg-ico\{([^}]*)\}", self.html)
+        self.assertIsNotNone(upg_ico)
+        ico_size = re.search(r"width:(\d+)px", upg_ico.group(1))
+        self.assertIsNotNone(ico_size)
+        self.assertGreaterEqual(int(ico_size.group(1)), 34)
+        self.assertRegex(self.html, r"\.upg-bottom span\{[^}]*font-size:var\(--fs-small\)")
+
+    def test_reduced_motion_disables_canvas_fx_and_keeps_css_rule(self) -> None:
+        self.assertIn("matchMedia('(prefers-reduced-motion: reduce)')", self.html)
+        self.assertIn("function prefersReducedMotion()", self.html)
+        self.assertIn("addEventListener('change'", self.html)
+        css = self._css_block(self.html, "@media (prefers-reduced-motion:reduce){")
+        self.assertIn("animation-duration:.001ms", css)
+        self.assertIn("transition-duration:.001ms", css)
+        streak_start = self.html.index("function drawSpeedStreaks()")
+        streak_end = self.html.index("/* ======================= кадр", streak_start)
+        self.assertIn("prefersReducedMotion()", self.html[streak_start:streak_end])
+        draw_start = self.html.index("function draw()")
+        draw_end = self.html.index("/* ======================= частицы и сбор", draw_start)
+        draw = self.html[draw_start:draw_end]
+        self.assertIn("motionK", draw)
+        self.assertIn("shakeX*motionK", draw)
+        self.assertIn("shakeY*motionK", draw)
+        weather_start = self.html.index("function drawWeather()")
+        weather_end = self.html.index("function drawSpeedStreaks()", weather_start)
+        self.assertIn("prefersReducedMotion()", self.html[weather_start:weather_end])
+        for fn_name, next_marker in (
+            ("drawClouds", "function drawRidge"),
+            ("drawRidge", "function backdropForestTile"),
+            ("drawBackdropForest", "/* ======================= рисование: мир"),
+            ("spawnWheelDust", "function spawnLandingDust"),
+            ("spawnLandingDust", "function sparkle"),
+            ("sparkle", "function updateTracks"),
+        ):
+            start = self.html.index(f"function {fn_name}(")
+            end = self.html.index(next_marker, start)
+            self.assertIn("prefersReducedMotion()", self.html[start:end], fn_name)
+
+    def test_upgrade_car_switcher_scroll_pause_context_hints_and_portal_tag(self) -> None:
+        self.assertIn('id="upgCarSelect"', self.html)
+        self.assertIn('class="car-switch"', self.html)
+        switch_css = re.search(r"\.car-switch\{([^}]*)\}", self.html)
+        self.assertIsNotNone(switch_css)
+        self.assertIn("min-height:44px", switch_css.group(1))
+        render_upg = re.search(r"function renderUpgrades\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(render_upg)
+        for marker in ("upgCarSelect", "CARS.map", "option"):
+            self.assertIn(marker, render_upg.group(1), marker)
+        self.assertRegex(
+            self.html,
+            r"\$\('upgCarSelect'\)\.addEventListener\('change'",
+        )
+        # Позиция прокрутки панели запоминается для каждой вкладки.
+        self.assertIn("menuScrollTops", self.html)
+        set_panel = re.search(
+            r"function setMenuPanel\(name, focusTab\)\{(.*?)\n  \}", self.html, re.S
+        )
+        self.assertIsNotNone(set_panel)
+        self.assertIn("menuScrollTops", set_panel.group(1))
+        self.assertIn("scrollTop", set_panel.group(1))
+        render_menu = re.search(r"function renderMenu\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(render_menu)
+        self.assertIn("scrollTop", render_menu.group(1))
+        # Пауза показывает контекст заезда и подсказку по типу ввода.
+        paused_start = self.html.index('<div class="overlay" id="paused"')
+        paused_end = self.html.index('<div class="overlay" id="resetDialog"', paused_start)
+        paused = self.html[paused_start:paused_end]
+        self.assertIn('id="pauseContext"', paused)
+        self.assertRegex(paused, r'id="pauseContext"[^>]*>[^<]*м · [^<]*рекорд [^<]*м<')
+        self.assertIn("pause-hint keys-hint", paused)
+        self.assertIn("pause-hint touch-hint", paused)
+        self.assertIn("Esc", paused)
+        self.assertIn("function updatePauseContext()", self.html)
+        pause_ctx = re.search(r"function updatePauseContext\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(pause_ctx)
+        for marker in ("formatCoins", "coinsWord", "mapBest", "рекорд"):
+            self.assertIn(marker, pause_ctx.group(1), marker)
+        pause_fn = re.search(r"function pauseGame\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(pause_fn)
+        self.assertIn("updatePauseContext()", pause_fn.group(1))
+        # Карточка игры на портале получает тег «без сети».
+        portal = PORTAL_PATH.read_text(encoding="utf-8")
+        card_start = portal.index('class="card hill"')
+        card_end = portal.index("</a>", card_start)
+        self.assertIn("без сети", portal[card_start:card_end])
 
 
 if __name__ == "__main__":
