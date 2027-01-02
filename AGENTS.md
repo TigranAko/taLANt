@@ -32,7 +32,7 @@
 - `Games/chess/` — шахматы: `engine.js`, `app.js`, `server.py`, `tests/perft.html`.
 - `Games/solitaire-web/` — веб-косынка (раздаётся как `/solitaire/`).
 - `Games/solitaire/` — настольная tkinter-косынка.
-- `Games/hill-climb/` — Hill Climb Racing.
+- `Games/hill-climb/` — «Горный заезд» (оригинальная аркадная гонка по холмам).
 - `Games/subway-runner/` — Subway Runner; рекорд хранится в `record.json`.
 - `Games/tests/test_gateway.py` — тесты общего шлюза.
 - `Games/README.md` — пользовательская документация (на русском).

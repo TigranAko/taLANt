@@ -55,7 +55,7 @@ SOLO_GAMES = {
         "description": "Классический пасьянс",
     },
     "hill-climb": {
-        "title": "Hill Climb Racing",
+        "title": "Горный заезд",
         "dir": HERE / "hill-climb",
         "description": "Аркадные гонки по холмам",
     },
@@ -106,7 +106,7 @@ def solo_games_for(static_root: Path) -> dict[str, dict[str, Any]]:
             "description": "Классический пасьянс",
         },
         "hill-climb": {
-            "title": "Hill Climb Racing",
+            "title": "Горный заезд",
             "dir": static_root / "hill-climb",
             "description": "Аркадные гонки по холмам",
         },
