@@ -210,10 +210,14 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertLessEqual(100.0 / gas, 35.0)
         self.assertGreaterEqual(100.0 / idle, 25.0)
         self.assertLessEqual(100.0 / idle, 35.0)
-        # Расход идёт всегда, умножается на сложность и канистры/предупреждение сохранены.
+        # Расход идёт всегда, умножается на сложность и бак конкретной машины.
         self.assertRegex(
             self.html,
-            r"const burn\s*=\s*input\.gas\s*\?\s*FUEL_GAS_RATE\s*:\s*FUEL_IDLE_RATE;",
+            r"const tank\s*=\s*fuelTank\(\);",
+        )
+        self.assertRegex(
+            self.html,
+            r"const burn\s*=\s*\(input\.gas\s*\?\s*FUEL_GAS_RATE\s*:\s*FUEL_IDLE_RATE\)\s*/\s*tank;",
         )
         self.assertRegex(
             self.html,
@@ -1559,7 +1563,7 @@ class HillClimbContractTests(unittest.TestCase):
         # Описания улучшений не скрываются на мобильном; видна короткая строка эффекта.
         self.assertNotRegex(self.html, r"\.upg-desc\s*\{[^}]*display\s*:\s*none")
         for marker in (
-            "short:'+8 % момента / ур.'",
+            "short:'+8 % момента · +2,5 % отсечки / ур.'",
             "short:'+6 % хода / ур.'",
             "short:'+4,5 % сцепления / ур.'",
             "short:'+9 % реверса / ур.'",
@@ -2140,7 +2144,7 @@ class HillClimbContractTests(unittest.TestCase):
             self.assertIn(marker, map_render.group(1), marker)
         car_tags = re.search(r"function carTags\(c\)\{(.*?)\n  \}", self.html, re.S)
         self.assertIsNotNone(car_tags)
-        for marker in ("Момент", "Сцепление", "Воздух", "Реверс", "Подвеска"):
+        for marker in ("Момент", "Сцепление", "Воздух", "Реверс", "Подвеска", "Бак"):
             self.assertIn(marker, car_tags.group(1), marker)
         car_render = re.search(r"function renderCarPanel\(\)\{(.*?)\n  \}", self.html, re.S)
         self.assertIsNotNone(car_render)
@@ -2256,6 +2260,250 @@ class HillClimbContractTests(unittest.TestCase):
         card_start = portal.index('class="card hill"')
         card_end = portal.index("</a>", card_start)
         self.assertIn("без сети", portal[card_start:card_end])
+
+    def test_car_fuel_tanks_scale_burn_reserve_and_cards(self) -> None:
+        cars_start = self.html.index("const CARS = [")
+        cars_end = self.html.index(
+            "/* ======================= данные: улучшения", cars_start
+        )
+        cars = self.html[cars_start:cars_end]
+        tanks = {}
+        for car_id in ("pickup", "buggy", "truck"):
+            match = re.search(
+                rf"id:'{car_id}'.*?tank:([\d.]+)", cars, re.S
+            )
+            self.assertIsNotNone(match, car_id)
+            tanks[car_id] = float(match.group(1))
+        self.assertAlmostEqual(tanks["pickup"], 1.0, places=2)
+        self.assertAlmostEqual(tanks["buggy"], 0.84, places=2)
+        self.assertGreaterEqual(tanks["truck"], 1.14)
+        self.assertLessEqual(tanks["truck"], 1.18)
+        # Нормированный бак: расход в %/с делится на объём бака машины.
+        tank_fn = re.search(r"function fuelTank\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(tank_fn)
+        self.assertIn("activeCar.tank", tank_fn.group(1))
+        update_start = self.html.index("function updateGame(dt)")
+        update_end = self.html.index("const ui = {", update_start)
+        update = self.html[update_start:update_end]
+        self.assertIn("const tank = fuelTank();", update)
+        self.assertIn(
+            "const burn = (input.gas ? FUEL_GAS_RATE : FUEL_IDLE_RATE) / tank;",
+            update,
+        )
+        reserve = re.search(r"function fuelReserveM\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(reserve)
+        body = reserve.group(1)
+        self.assertIn("fuelTank()", body)
+        self.assertIn("/ tank", body)
+        self.assertIn("Math.round((fuel/100) * fullRangeM)", body)
+        # Карточки машин показывают бак и в описании, и отдельным тегом.
+        for marker in ("Бак 100 %", "Бак 84 %", "Бак 116 %"):
+            self.assertIn(marker, cars, marker)
+        car_tags = re.search(r"function carTags\(c\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(car_tags)
+        self.assertIn("'Бак '", car_tags.group(1))
+        self.assertIn("c.tank", car_tags.group(1))
+        text = self.readme.lower()
+        for marker in ("бак", "100", "84", "116"):
+            self.assertIn(marker, text, marker)
+
+    def test_upgrade_contract_matches_actual_effects(self) -> None:
+        engine = re.search(r"\{ id:'engine'.*?\},\n", self.html, re.S)
+        self.assertIsNotNone(engine)
+        engine_block = engine.group(0)
+        self.assertIn("short:'+8 % момента · +2,5 % отсечки / ур.'", engine_block)
+        self.assertIn("l*8", engine_block)
+        self.assertIn("l*2.5", engine_block)
+        self.assertIn("% отсечки", engine_block)
+        tune_fn = re.search(r"function refreshTuning\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(tune_fn)
+        tune = tune_fn.group(1)
+        self.assertIn(
+            "engineTorque: ENGINE_TORQUE*c.engine*(1 + 0.08*u.engine)", tune
+        )
+        self.assertRegex(
+            tune, r"engineOmega:\s*ENGINE_OMEGA\*\(1 \+ 0\.025\*u\.engine\)"
+        )
+        self.assertRegex(tune, r"const suspMul\s*=\s*1 \+ 0\.06\*u\.susp;")
+        self.assertRegex(tune, r"const damp\s*=\s*Math\.sqrt\(suspMul\);")
+        self.assertRegex(tune, r"suspL:\s*SUSP_L\*suspMul,")
+        self.assertNotRegex(tune, r"0\.05\*u\.susp")
+        self.assertNotIn("SUSP_L + u.susp*1.1", tune)
+        # Подвеска по-прежнему меняет и жёсткость/демпфирование согласованно.
+        self.assertIn("SUSP_K*c.susp*suspMul", tune)
+        self.assertIn("SUSP_C_COMP*c.suspDamp*damp", tune)
+        self.assertIn("SUSP_C_REB*c.suspDamp*damp", tune)
+        text = self.readme.lower()
+        self.assertIn("+2,5 % отсечки", text)
+        self.assertIn("+6 % хода", text)
+        self.assertIn("демпфир", text)
+
+    def test_low_gravity_suspension_preload_prevents_top_out(self) -> None:
+        start = self.html.index("function physics(dt)")
+        end = self.html.index("/* ======================= столкновения", start)
+        block = self.html[start:end]
+        self.assertIn("const mTotal = 1 + 2*W_MASS;", block)
+        self.assertRegex(
+            block,
+            r"const preload\s*=\s*\(\s*activeMap\.gravity \|\| 1\)\s*<\s*1\s*\?"
+            r"\s*\(1\s*-\s*\(activeMap\.gravity \|\| 1\)\)\s*\*\s*mTotal\s*\*\s*GRAV\s*/\s*2\s*:\s*0;",
+        )
+        self.assertRegex(
+            block,
+            r"let fA\s*=\s*tune\.suspK\*\(tune\.suspL - along\) - cSusp\*alongV - preload;",
+        )
+        grav = 0.38
+        wheel_mass = self._const_number("W_MASS")
+        grav_px = self._const_number("GRAV")
+        susp_l = self._const_number("SUSP_L")
+        susp_k = self._const_number("SUSP_K")
+        m_total = 1 + 2 * wheel_mass
+        preload = (1 - grav) * m_total * grav_px / 2
+        self.assertAlmostEqual(preload, 781.2, places=1)
+        # В статике кузов по-прежнему уравновешен силой 0.5*g на колесо,
+        # а преднатяг добавляет сжатию запас, не давая подвеске выйти в отбой.
+        sag = (0.5 * grav * grav_px + preload) / susp_k
+        self.assertGreater(sag, 5.0)
+        self.assertLess(sag, 8.5)
+        self.assertGreater(sag, (0.5 * grav_px) / susp_k)
+        self.assertGreater(susp_l - sag, 14.0)
+        self.assertLess(susp_l - sag, susp_l)
+        # B12-контакты и авария только по голове остаются на месте.
+        self.assertIn("resolveFrameContacts(dt)", block)
+        self.assertIn("HEAD_CRASH_DEPTH", self.html)
+        self.assertIn("preload", self.readme.lower())
+
+    def test_checkpoint_continue_reproduces_spawn_state(self) -> None:
+        save = re.search(r"function saveCheckpoint\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(save)
+        for marker in ("spawnCursor:", "lastCanX:", "nextCanX:", "spawnIndex:", "rng: rngState >>> 0"):
+            self.assertIn(marker, save.group(1), marker)
+        clean = re.search(r"function cleanCheckpoint\(raw\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(clean)
+        for marker in ("spawnCursor:", "lastCanX:", "nextCanX:", "spawnIndex:", "rng:"):
+            self.assertIn(marker, clean.group(1), marker)
+        reset_start = self.html.index("function resetWorld(cp)")
+        reset_end = self.html.index(
+            "/* ======================= генерация монет", reset_start
+        )
+        reset = self.html[reset_start:reset_end]
+        self.assertIn("reviveUsed = !!cp.reviveUsed;", reset)
+        self.assertIn("spawnCursor", reset)
+        self.assertIn("lastCanX", reset)
+        self.assertIn("nextCanX", reset)
+        self.assertIn("spawnIndex", reset)
+        self.assertIn("rngState", reset)
+        self.assertIn("startX + 420", reset)
+        # Сегмент генерации вынесен в функцию и использует только seeded RNG.
+        spawn_block = self.html[
+            self.html.index("function ensureSpawns"):self.html.index(
+                "/* ======================= ввод"
+            )
+        ]
+        self.assertIn("function spawnSegment()", spawn_block)
+        self.assertNotIn("Math.random", spawn_block)
+        self.assertIn("while (spawnCursor < target", reset)
+
+    def test_empty_tank_coast_hint_and_partial_refill_floater(self) -> None:
+        hint = re.search(r'<[^>]*id="coastHint"[^>]*>(.*?)</div>', self.html, re.S)
+        self.assertIsNotNone(hint)
+        tag = self.html[hint.start():hint.start() + self.html[hint.start():].index(">") + 1]
+        self.assertIn("hidden", tag)
+        self.assertNotIn("aria-live", tag)
+        self.assertIn("Бензин закончился — докатись до канистры", hint.group(1))
+        self.assertRegex(self.html, r"#coastHint\{[^}]*position:fixed")
+        self.assertRegex(self.html, r"#coastHint\{[^}]*safe-area-inset-bottom")
+        self.assertRegex(self.html, r"#coastHint\{[^}]*max-width:calc\(100vw")
+        self.assertRegex(self.html, r"coastHint\s*:\s*\$\('coastHint'\)")
+        update_start = self.html.index("function updateHud(")
+        update_end = self.html.index("function updateAudio()", update_start)
+        hud = self.html[update_start:update_end]
+        self.assertRegex(
+            hud,
+            r"const coasting\s*=\s*state === 'play' && fuel <= 0 && Math\.abs\(car\.vx\) >= 16;",
+        )
+        self.assertIn("ui.coastHint.hidden = !coasting;", hud)
+        # Частичная заправка показывает реально добавленный процент, а не +100.
+        collect = re.search(r"function collect\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(collect)
+        body = collect.group(1)
+        self.assertIn("const before = fuel;", body)
+        self.assertIn("fuel = Math.min(100, fuel + CAN_REFILL);", body)
+        self.assertIn("const added = Math.round(fuel - before);", body)
+        self.assertIn("if (added > 0)", body)
+        self.assertIn("'+' + added", body)
+        self.assertIn("floaters.push", body)
+        self.assertIn("coastHint", self.html)
+        text = self.readme.lower()
+        self.assertIn("докатись до канистры", text)
+        self.assertIn("частичн", text)
+
+    def test_crash_freeze_impact_popups_medals_and_aria(self) -> None:
+        self.assertIn("let crashFreeze = 0;", self.html)
+        self.assertIn("let crashFlash = 0;", self.html)
+        do_crash = re.search(r"function doCrash\(reason, tip\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(do_crash)
+        crash_body = do_crash.group(1)
+        self.assertRegex(crash_body, r"crashFreeze\s*=\s*0\.[0-9]+;")
+        self.assertIn("crashFlash = 1;", crash_body)
+        self.assertIn("spawnCrashImpact()", crash_body)
+        self.assertIn("shake = 1;", crash_body)
+        self.assertEqual(self.html.count("shake = 1;"), 1)
+        # Экран аварии показывается через прежние 420 мс, газ не рестартует.
+        self.assertIn("}, 420);", self.html)
+        self.assertIn("if (state === 'play' && isGasKey(e.code))", self.html)
+        impact_fn = re.search(r"function spawnCrashImpact\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(impact_fn)
+        impact = impact_fn.group(1)
+        self.assertIn("pushParticle", impact)
+        self.assertIn("spark", impact)
+        self.assertIn("prefersReducedMotion()", impact)
+        frame_start = self.html.index("function frame(now)")
+        frame_end = self.html.index("/* ======================= старт", frame_start)
+        frame = self.html[frame_start:frame_end]
+        self.assertIn("crashFreeze", frame)
+        reset_start = self.html.index("function resetWorld(cp)")
+        reset_end = self.html.index(
+            "/* ======================= генерация монет", reset_start
+        )
+        self.assertIn("crashFreeze = 0", self.html[reset_start:reset_end])
+        # Свои короткие всплывающие подписи: полёт/трюк уже есть, добавляем чистое приземление.
+        self.assertIn("Чистое приземление", self.html)
+        self.assertIn("function showCleanLanding()", self.html)
+        self.assertIn("function announceAir(", self.html)
+        air_ann = re.search(r'<[^>]*id="airAnnounce"[^>]*>', self.html)
+        self.assertIsNotNone(air_ann)
+        self.assertIn('role="status"', air_ann.group(0))
+        self.assertIn('aria-live="polite"', air_ann.group(0))
+        award = re.search(r"function awardAirBonus\(([^)]*)\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(award)
+        self.assertIn("announceAir", award.group(2))
+        self.assertIn("prefersReducedMotion()", self.html[self.html.index("function showCleanLanding"):self.html.index("function awardAirBonus")])
+        floaters = re.search(r"function drawFloaters\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(floaters)
+        fb = floaters.group(1)
+        for marker in ("FLOATER_EDGE", "reserveTop", "reserveBottom", "prefersReducedMotion"):
+            self.assertIn(marker, fb, marker)
+        # Медали за дистанцию 100/250/500/1000 м на картах и экране аварии.
+        medals = re.search(r"const MEDAL_DISTANCES\s*=\s*\[([^\]]+)\];", self.html)
+        self.assertIsNotNone(medals)
+        values = [int(v.strip()) for v in medals.group(1).split(",")]
+        self.assertEqual(values, [100, 250, 500, 1000])
+        self.assertIn("function medalRow(", self.html)
+        self.assertRegex(self.html, r"\.medal-row\{[^}]*flex-wrap:wrap")
+        map_render = re.search(r"function renderMapPanel\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(map_render)
+        self.assertIn("medalRow(best)", map_render.group(1))
+        over_start = self.html.index('<div class="overlay" id="over"')
+        over_end = self.html.index('<div class="overlay" id="paused"', over_start)
+        self.assertIn('id="overMedals"', self.html[over_start:over_end])
+        show_over = re.search(r"function showOver\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(show_over)
+        self.assertIn("overMedals", show_over.group(1))
+        self.assertIn("medalRow", show_over.group(1))
+        text = self.readme.lower()
+        for marker in ("медал", "100", "250", "500", "1000", "чистое приземление"):
+            self.assertIn(marker, text, marker)
 
 
     def test_procedural_music_graph_loop_and_mute_contract(self) -> None:

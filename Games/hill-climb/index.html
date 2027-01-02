@@ -82,6 +82,8 @@
     border:1px solid var(--edge);
     box-shadow:0 4px 14px rgba(0,0,0,.24)}
   #fuelWrap.fuel-low{border-color:rgba(255,120,96,.58)}
+  #fuelWrap.fuel-critical{border-color:rgba(255,90,70,.86)}
+  #fuelWrap.fuel-critical .fuelFill{animation:pulse .45s infinite}
   .fuelIco{display:inline-flex;font-size:19px;color:#ffd66b}
   .fuelBody{display:flex;flex-direction:column;gap:3px;min-width:0}
   .fuelHead{display:flex;align-items:center;gap:6px;min-width:0}
@@ -101,6 +103,14 @@
   .fuelFill.tier-orange{background:linear-gradient(90deg,#ffab5e,#ff7a2f);box-shadow:0 0 12px rgba(255,130,50,.75)}
   .fuelFill.tier-red{background:linear-gradient(90deg,#ff7a6a,#ff3d3d);box-shadow:0 0 12px rgba(255,70,70,.8);animation:pulse .9s infinite}
   @keyframes pulse{50%{opacity:.55}}
+
+  /* подсказка на пустом баке: не дублируется в aria-live и не закрывает HUD */
+  #coastHint{position:fixed;left:50%;bottom:calc(224px + env(safe-area-inset-bottom));z-index:6;
+    transform:translateX(-50%);pointer-events:none;max-width:calc(100vw - 24px);
+    padding:6px 12px;border-radius:999px;background:rgba(16,33,56,.94);
+    border:1px solid rgba(255,190,120,.48);color:#ffe3c2;font-size:var(--fs-small);
+    font-weight:800;line-height:1.25;text-align:center;
+    box-shadow:0 4px 14px rgba(0,0,0,.26)}
 
   #speedo{position:fixed;right:calc(22px + env(safe-area-inset-right));bottom:calc(164px + env(safe-area-inset-bottom));
     z-index:5;pointer-events:none;text-align:right;font-weight:800;min-width:96px;
@@ -357,6 +367,11 @@
   .pick-info .pick-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
   .pick-rec{display:block;font-style:normal;font-size:var(--fs-caption);font-weight:700;color:#ffd66b;margin-top:4px;
     letter-spacing:.2px;line-height:1.3;overflow-wrap:anywhere}
+  .medal-row{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px}
+  .medal{display:inline-flex;align-items:center;gap:2px;font-style:normal;font-size:var(--fs-caption);
+    font-weight:800;line-height:1.2;padding:2px 5px;border-radius:7px;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:var(--muted)}
+  .medal.earned{color:#ffe7a8;background:rgba(255,196,67,.14);border-color:rgba(255,196,67,.42)}
   .pick-badge{flex:none;font-size:var(--fs-caption);font-weight:800;letter-spacing:.5px;padding:4px 8px;border-radius:999px;
     color:var(--muted);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12)}
   .pick-card.selected .pick-badge{color:#2a1600;background:linear-gradient(180deg,#ffd970,#ffab2e);
@@ -709,6 +724,8 @@
 
 <div id="fuelWrap"><span class="fuelIco" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h14"/><path d="M15 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3"/><rect x="8" y="7" width="4" height="5" rx="1"/></svg></span><div class="fuelBody"><div class="fuelHead"><div class="fuelTrack" id="fuelMeter" role="meter" aria-label="Топливо" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" aria-valuetext="Запас хода"><div class="fuelFill tier-green" id="fuelFill"></div></div><span class="fuelMeters" id="fuelMeters">— м</span></div><span class="fuelWarn" id="fuelWarn" hidden><span class="fw-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 20h18.4z"/><path d="M12 9v5"/><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"/></svg></span> Мало топлива</span><span class="canDist" id="canDist">до канистры —</span></div></div>
 <div id="fuelAnnounce" class="sr-only" role="status" aria-live="polite"></div>
+<div id="airAnnounce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="coastHint" hidden aria-hidden="true">Бензин закончился — докатись до канистры</div>
 <div id="speedo" role="group" aria-label="Скорость"><span id="speedVal">0</span><span class="kmh">КМ/Ч</span><i class="speedTrack"><b id="speedFill"></b></i></div>
 <div id="airHint" role="status" aria-live="polite" hidden aria-hidden="true"><span class="ah-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4.5-4.5"/></svg></span><span id="airHintText">В полёте: газ — нос вверх, задний ход — нос вниз</span></div>
 
@@ -815,6 +832,7 @@
     <p class="crash-tip" id="overTip">В полёте выравнивай машину газом и задним ходом.</p>
     <div class="bestline">Рекорд карты: <b id="overBest">0</b> м</div>
     <div class="bestline sub">На этой машине: <b id="overComboBest">0</b> м</div>
+    <div class="medal-row" id="overMedals" aria-label="Медали за дистанцию"></div>
     <div class="over-actions">
       <button type="button" class="btn primary" id="againBtn" data-autofocus>Ещё раз</button>
       <button type="button" class="btn revive" id="reviveBtn" hidden>Вторая попытка</button>
@@ -990,6 +1008,7 @@
   const CAN_FIRST_X = 4400;
   const CAN_REFILL = 100;
   const REVIVE_FUEL = 35;        // % бака после бесплатной второй попытки
+  const MEDAL_DISTANCES = [100, 250, 500, 1000]; // медали за дистанцию, м
 
   const START_X = 240;
   const FLAT_END = 720;
@@ -1097,25 +1116,25 @@
   const CARS = [
     {
       id:'pickup', name:'Пикап «Кавказ»', icon:'carPickup', style:'pickup',
-      desc:'Полный привод · 2 места',
+      desc:'Полный привод · 2 места · Бак 100 %',
       note:'Универсальная машина: ровный разгон, цепкие шины и предсказуемая подвеска.',
-      engine:1.00, mu:1.00, susp:1.00, brake:1.00, air:1.00, suspDamp:1.00,
+      engine:1.00, mu:1.00, susp:1.00, brake:1.00, air:1.00, suspDamp:1.00, tank:1.00,
       seatX:6, seatY:-13,
       colors:{top:'#ff8455', mid:'#ef4f30', low:'#a82a15', stroke:'#7d1c0e', accent:'#4a4f5a'}
     },
     {
       id:'buggy', name:'Багги «Дюна»', icon:'carBuggy', style:'buggy',
-      desc:'Лёгкая рама · открытая кабина',
+      desc:'Лёгкая рама · открытая кабина · Бак 84 %',
       note:'Быстрее в воздухе и легче крутится, но шины чуть слабее цепляются за грунт.',
-      engine:1.04, mu:1.04, susp:1.16, brake:0.94, air:1.28, suspDamp:1.05,
+      engine:1.04, mu:1.04, susp:1.16, brake:0.94, air:1.28, suspDamp:1.05, tank:0.84,
       seatX:-1, seatY:-13,
       colors:{top:'#ffe17a', mid:'#f0ad2f', low:'#a9660c', stroke:'#77440a', accent:'#343a45'}
     },
     {
       id:'truck', name:'Тягач «Альпы»', icon:'carTruck', style:'truck',
-      desc:'Тяжёлый · высокий момент',
+      desc:'Тяжёлый · высокий момент · Бак 116 %',
       note:'Мощный мотор и сильный задний ход. В воздухе разворачивается медленнее из-за веса.',
-      engine:1.30, mu:1.14, susp:0.94, brake:1.32, air:0.80, suspDamp:1.12,
+      engine:1.30, mu:1.14, susp:0.94, brake:1.32, air:0.80, suspDamp:1.12, tank:1.16,
       seatX:5, seatY:-13,
       colors:{top:'#6fa8cf', mid:'#3d78a3', low:'#1f4a68', stroke:'#16364c', accent:'#39404a'}
     }
@@ -1123,8 +1142,8 @@
 
   /* ======================= данные: улучшения ======================= */
   const UPGRADE_BRANCHES = [
-    { id:'engine', name:'Двигатель', icon:'upgEngine', desc:'Мощность и разгон', short:'+8 % момента / ур.',
-      costs:[120,500,1600,4200,9000], effect:l => '+' + (l*8) + '% момента' },
+    { id:'engine', name:'Двигатель', icon:'upgEngine', desc:'Мощность и разгон', short:'+8 % момента · +2,5 % отсечки / ур.',
+      costs:[120,500,1600,4200,9000], effect:l => '+' + (l*8) + '% момента · +' + String(l*2.5).replace('.', ',') + '% отсечки' },
     { id:'susp', name:'Подвеска', icon:'upgSusp', desc:'Ход и мягкость', short:'+6 % хода / ур.',
       costs:[100,420,1400,3600,7800], effect:l => '+' + Math.round(l*6) + '% хода' },
     { id:'tires', name:'Шины', icon:'upgTires', desc:'Сцепление с грунтом', short:'+4,5 % сцепления / ур.',
@@ -1242,13 +1261,13 @@
   let tune = null;
   function refreshTuning(){
     const c = activeCar, u = getUpgrades(c.id);
-    const suspMul = 1 + 0.05*u.susp;
+    const suspMul = 1 + 0.06*u.susp;
     const damp = Math.sqrt(suspMul);
     tune = {
       engineTorque: ENGINE_TORQUE*c.engine*(1 + 0.08*u.engine),
       engineOmega:  ENGINE_OMEGA*(1 + 0.025*u.engine),
       mu:           MU*c.mu*(1 + 0.045*u.tires),
-      suspL:        SUSP_L + u.susp*1.1,
+      suspL:        SUSP_L*suspMul,
       suspK:        SUSP_K*c.susp*suspMul,
       suspCComp:    SUSP_C_COMP*c.suspDamp*damp,
       suspCReb:     SUSP_C_REB*c.suspDamp*damp,
@@ -1321,6 +1340,8 @@
   let stuckTimer = 0;
   let time = 0;
   let shake = 0;
+  let crashFreeze = 0;
+  let crashFlash = 0;
   let checkpointTimer = 0;
   let checkpointDirty = false;
   let bestsDirty = false;
@@ -1384,6 +1405,8 @@
     crashTimer = 0;
     stuckTimer = 0;
     shake = 0;
+    crashFreeze = 0;
+    crashFlash = 0;
     checkpointTimer = 0;
     checkpointDirty = false;
     driver.body.lean = driver.body.leanV = driver.body.bob = driver.body.bobV = 0;
@@ -1412,6 +1435,8 @@
     wasAir = false;
     const ann = $('fuelAnnounce');
     if (ann) ann.textContent = '';
+    const airAnn = $('airAnnounce');
+    if (airAnn) airAnn.textContent = '';
     spawnCursor = 900;
     lastCanX = 900;
     nextCanX = CAN_FIRST_X;
@@ -1421,21 +1446,24 @@
     rngState = runSeed;
 
     let startX = START_X;
+    let restoring = false;
+    let savedLastCanX = NaN, savedNextCanX = NaN, savedRng = 0, savedCursor = NaN;
+    let savedSpawnIndex = 0;
     if (cp && typeof cp === 'object'){
       const sd = cp.seed >>> 0;
-      if (sd) { runSeed = sd; rngState = (cp.rng >>> 0) || sd; }
+      if (sd) { runSeed = sd; rngState = sd; }
       fuel = clamp(+cp.fuel || 0, 0, 100);
       coinsRun = Math.max(0, Math.floor(+cp.coinsRun || 0));
       distance = Math.max(0, +cp.distance || 0);
       reviveUsed = !!cp.reviveUsed;
       spawnIndex = Math.max(0, Math.floor(+cp.spawnIndex || 0));
       startX = START_X + distance*PX_PER_M;
-      spawnCursor = startX + 420;
-      lastCanX = +cp.lastCanX;
-      nextCanX = +cp.nextCanX;
-      if (!isFinite(lastCanX)) lastCanX = startX;
-      if (!isFinite(nextCanX) || nextCanX < startX + 700 || nextCanX > startX + 6500)
-        nextCanX = startX + 2800;
+      restoring = true;
+      savedCursor = Number(cp.spawnCursor);
+      savedLastCanX = Number(cp.lastCanX);
+      savedNextCanX = Number(cp.nextCanX);
+      savedRng = (Number(cp.rng) >>> 0) || runSeed;
+      savedSpawnIndex = Math.max(0, Math.floor(+cp.spawnIndex || 0));
     }
 
     car.x = startX;
@@ -1451,7 +1479,34 @@
     camera.y = car.y - 10;
     camera.look = 90;
     camera.lookY = 0;
-    ensureSpawns(!cp);
+    if (restoring){
+      // Чистый replay от seed: те же монеты/канистры и то же состояние ГПСЧ,
+      // что были бы без перезагрузки; впереди оставляем только x >= car.x + 420.
+      runSeed = (cp.seed >>> 0) || runSeed;
+      rngState = runSeed;
+      const floor = startX + 420;
+      const validCursor = isFinite(savedCursor) && savedCursor > 900;
+      const target = clamp(
+        validCursor ? Math.max(savedCursor, floor) : floor,
+        floor, startX + 12000
+      );
+      const guardMax = Math.ceil((target - 900)/1100) + 24;
+      let guard = 0;
+      while (spawnCursor < target && guard++ < guardMax) spawnSegment();
+      for (let i=coins.length-1;i>=0;i--) if (coins[i].x < floor) coins.splice(i,1);
+      for (let i=cans.length-1;i>=0;i--) if (cans[i].x < floor) cans.splice(i,1);
+      if (isFinite(savedLastCanX)) lastCanX = savedLastCanX;
+      if (isFinite(savedNextCanX)) nextCanX = savedNextCanX;
+      if (validCursor && savedCursor >= floor) {
+        spawnCursor = savedCursor;
+        spawnIndex = savedSpawnIndex;
+        if (savedRng) rngState = savedRng;
+      } else {
+        spawnIndex = Math.max(spawnIndex, savedSpawnIndex);
+      }
+    } else {
+      ensureSpawns(true);
+    }
   }
 
   /* ======================= генерация монет и канистр ======================= */
@@ -1489,19 +1544,43 @@
   function airRewardAmount(base){
     return Math.round(base * airRewardMul());
   }
+  function announceAir(text){
+    const el = $('airAnnounce');
+    if (!el) return;
+    el.textContent = text;
+  }
+  function showCleanLanding(){
+    if (state !== 'play' || airEpisode < 0.35) return false;
+    const slope = Math.atan(terrainSlope(car.x));
+    const rel = Math.atan2(Math.sin(car.a - slope), Math.cos(car.a - slope));
+    if (Math.abs(rel) > 0.34) return false;
+    const rm = prefersReducedMotion();
+    if (floaters.length > 18) floaters.splice(0, floaters.length - 18);
+    const text = 'Чистое приземление';
+    floaters.push({
+      x: car.x, y: car.y - 74, vy: rm ? 0 : -42, life: 1.15, max: 1.15,
+      text, color: 'rgb(190,246,210)'
+    });
+    announceAir(text);
+    return true;
+  }
   function awardAirBonus(amount, label){
     if (state !== 'play' || amount <= 0) return;
     coinsRun += amount;
     checkpointDirty = true;
     if (floaters.length > 18) floaters.splice(0, floaters.length - 18);
     floaters.push({
-      x: car.x, y: car.y - 78, vy: -66, life: 1.25, max: 1.25,
+      x: car.x, y: car.y - 78, vy: prefersReducedMotion() ? 0 : -66, life: 1.25, max: 1.25,
       text: label + ' +' + amount, color: 'rgb(190,236,255)'
     });
+    announceAir(label + ' +' + amount);
     coinSound(amount);
   }
 
   /* топливо: ступени цвета, запас хода в метрах и озвучка порогов */
+  function fuelTank(){
+    return Math.max(0.1, +activeCar.tank || 1);
+  }
   function fuelTier(f){
     if (f > 55) return 'green';
     if (f >= 35) return 'yellow';
@@ -1510,7 +1589,8 @@
   }
   function fuelReserveM(){
     const diff = difficultyInfoAt(car.x);
-    const burn = (input.gas ? FUEL_GAS_RATE : FUEL_IDLE_RATE) * diff.fuelDrainMul;
+    const tank = fuelTank();
+    const burn = ((input.gas ? FUEL_GAS_RATE : FUEL_IDLE_RATE) / tank) * diff.fuelDrainMul;
     const fullRangeM = (100 / Math.max(0.1, burn)) * Math.max(10, Math.abs(car.vx) / PX_PER_M);
     return Math.max(0, Math.round((fuel/100) * fullRangeM));
   }
@@ -1524,7 +1604,15 @@
   function ensureSpawns(initial){
     const far = car.x + 3600;
     let guard = 0;
-    while (spawnCursor < far && guard++ < 64){
+    while (spawnCursor < far && guard++ < 64) spawnSegment();
+    if (initial){
+      // подчистить то, что осталось позади
+      for (let i=coins.length-1;i>=0;i--) if (coins[i].x < car.x-900) coins.splice(i,1);
+    }
+  }
+
+  /* один детерминированный сегмент генерации: только seeded RNG */
+  function spawnSegment(){
       const x = spawnCursor;
 
       // канистры: реже и дальше друг от друга, строго на поверхности
@@ -1586,11 +1674,6 @@
 
       spawnIndex++;
       spawnCursor += 1100 + srand()*750;
-    }
-    if (initial){
-      // подчистить то, что осталось позади
-      for (let i=coins.length-1;i>=0;i--) if (coins[i].x < car.x-900) coins.splice(i,1);
-    }
   }
 
   /* расстояние в метрах до ближайшей ещё не собранной канистры впереди;
@@ -2223,6 +2306,10 @@
 
     /* --- гравитация: множитель карты действует на кузов и колёса --- */
     const g = GRAV*(activeMap.gravity || 1);
+    // На низкой гравитации подвеска стремится к отбою: добавляем преднатяг
+    // по недостающему весу кузова и колёс, чтобы машина не «всплывала».
+    const mTotal = 1 + 2*W_MASS;
+    const preload = (activeMap.gravity || 1) < 1 ? (1 - (activeMap.gravity || 1)) * mTotal * GRAV / 2 : 0;
     car.vy += g*dt;
     for (const w of wheels) w.vy += g*dt;
 
@@ -2248,7 +2335,7 @@
       const lvx = rvx - dX*alongV, lvy = rvy - dY*alongV;
 
       const cSusp = alongV < 0 ? tune.suspCComp : tune.suspCReb;
-      let fA = tune.suspK*(tune.suspL - along) - cSusp*alongV;
+      let fA = tune.suspK*(tune.suspL - along) - cSusp*alongV - preload;
       if (along < 14) fA += (14 - along)*2600;   // прогрессивный отбойник
       fA = clamp(fA, -6000, 6000);
 
@@ -2492,6 +2579,9 @@
     syncHudActions();
     crashReason = reason;
     crashTip = tip || 'Следи за наклоном машины и скоростью на спусках.';
+    crashFreeze = 0.08;
+    crashFlash = 1;
+    spawnCrashImpact();
     shake = 1;
     crashSound();
     setGas(false); setBrake(false);
@@ -3981,17 +4071,43 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const edge = FLOATER_EDGE;
+    const rm = prefersReducedMotion();
+    const obstacles = [];
+    let reserveTop = edge + 8;
+    let reserveBottom = edge + 8;
+    for (const el of document.querySelectorAll('#hud .pill, .hud-actions .icon-btn, #fuelWrap, #speedo, #pedals .pedal, #coastHint, #airHint.show')){
+      if (!el.getClientRects().length) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      obstacles.push(r);
+      if (r.top < vh*0.5) reserveTop = Math.max(reserveTop, r.bottom + 6);
+      else reserveBottom = Math.max(reserveBottom, vh - r.top + 6);
+    }
+    const safeTop = edge + 10;
+    const safeBottom = vh - edge - 10;
+    const minY = Math.min(safeBottom, Math.max(safeTop, reserveTop));
+    const maxY = Math.max(minY, Math.min(safeBottom, vh - reserveBottom - 10));
     for (const f of floaters){
-      const a = clamp(f.life/f.max, 0, 1);
+      const a = rm ? 1 : clamp(f.life/f.max, 0, 1);
       const px = (f.x * m.a + m.e) / dpr;
       const py = (f.y * m.d + m.f) / dpr;
       const tw = ctx.measureText(f.text).width;
       const minX = edge + tw/2;
       const maxX = Math.max(minX, vw - edge - tw/2);
-      const minY = edge + 8;
-      const maxY = Math.max(minY, vh - edge - 8);
       const cx = clamp(px, minX, maxX);
-      const cy = clamp(py, minY, maxY);
+      let cy = clamp(py, minY, maxY);
+      const hits = y => obstacles.some(r =>
+        cx + tw/2 > r.left - 4 && cx - tw/2 < r.right + 4 &&
+        y + 9 > r.top && y - 9 < r.bottom);
+      if (hits(cy)){
+        const cands = [];
+        for (const r of obstacles) cands.push(r.top - 12, r.bottom + 12);
+        cands.sort((u, v) => Math.abs(u - cy) - Math.abs(v - cy));
+        for (const c of cands){
+          const y = clamp(c, safeTop, safeBottom);
+          if (!hits(y)) { cy = y; break; }
+        }
+      }
       ctx.globalAlpha = a;
       ctx.fillStyle = 'rgba(5,10,18,.72)';
       ctx.fillText(f.text, cx + 1, cy + 1.5);
@@ -4297,6 +4413,14 @@
     drawForeground();
     drawSpeedStreaks();
     drawWeather();
+    if (crashFlash > 0){
+      const flashK = prefersReducedMotion() ? 0.5 : 1;
+      ctx.save();
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      ctx.fillStyle = 'rgba(255,238,210,' + (crashFlash*0.32*flashK).toFixed(3) + ')';
+      ctx.fillRect(0, 0, vw, vh);
+      ctx.restore();
+    }
   }
 
   /* ======================= частицы и сбор ======================= */
@@ -4338,6 +4462,26 @@
         life: rand(0.45,0.85), max: 0.85,
         r: rand(2.5,6.5), color: col,
         g: surface === 'snow' ? 70 : (surface === 'regolith' ? 50 : 210), kind:'dust'
+      });
+    }
+  }
+
+  function spawnCrashImpact(){
+    const surface = surfaceAt(car.x);
+    const th = activeMap.theme;
+    const col = th.dust || (surface === 'snow' ? '236,246,255' : (surface === 'regolith' ? '180,176,168' : '176,142,96'));
+    const n = prefersReducedMotion() ? 5 : 16;
+    for (let i=0;i<n;i++){
+      const a = rand(0, Math.PI*2), sp = rand(60, 240);
+      const isSpark = i % 3 === 0;
+      pushParticle({
+        x: car.x + rand(-26,26), y: car.y + rand(-24,14),
+        vx: Math.cos(a)*sp + car.vx*0.15,
+        vy: Math.sin(a)*sp*0.6 + car.vy*0.12 - 40,
+        life: isSpark ? rand(0.18,0.36) : rand(0.35,0.7),
+        max: 0.7, r: isSpark ? rand(1.2,2.8) : rand(2.4,6),
+        color: isSpark ? '255,214,120' : col,
+        g: isSpark ? 360 : 180, kind: isSpark ? 'spark' : 'dust'
       });
     }
   }
@@ -4414,8 +4558,10 @@
       const f = floaters[i];
       f.life -= dt;
       if (f.life <= 0){ floaters.splice(i,1); continue; }
-      f.y += f.vy*dt;
-      f.vy *= Math.exp(-2.2*dt);
+      if (!prefersReducedMotion()){
+        f.y += f.vy*dt;
+        f.vy *= Math.exp(-2.2*dt);
+      }
     }
   }
 
@@ -4448,7 +4594,16 @@
       const dx = c.x - car.x, dy = c.y - car.y;
       if (dx*dx + dy*dy < 4200){
         c.got = true;
+        const before = fuel;
         fuel = Math.min(100, fuel + CAN_REFILL);
+        const added = Math.round(fuel - before);
+        if (added > 0){
+          if (floaters.length > 18) floaters.splice(0, floaters.length - 18);
+          floaters.push({
+            x: c.x, y: c.y - 16, vy: prefersReducedMotion() ? 0 : -68,
+            life: 1.1, max: 1.1, text: '+' + added, color: 'rgb(255,214,130)'
+          });
+        }
         fuelSound();
         sparkle(c.x, c.y, '255,140,110');
       }
@@ -4503,7 +4658,8 @@
   function updateGame(dt){
     if (state === 'play'){
       const diff = difficultyInfoAt(car.x);
-      const burn = input.gas ? FUEL_GAS_RATE : FUEL_IDLE_RATE;
+      const tank = fuelTank();
+      const burn = (input.gas ? FUEL_GAS_RATE : FUEL_IDLE_RATE) / tank;
       fuel = Math.max(0, fuel - burn * diff.fuelDrainMul * dt);
       if (fuel > 0 && fuel < 20 && time - lowFuelAt > 1.7){
         lowFuelAt = time;
@@ -4517,7 +4673,8 @@
       }
       distance = computeDistance();
       const onGround = wheels[0].grounded || wheels[1].grounded;
-      if (onGround && wasAir) landingAt = time;
+      const justLanded = onGround && wasAir;
+      if (justLanded) landingAt = time;
       wasAir = !onGround;
       if (!onGround){
         runAirTime += dt;
@@ -4544,6 +4701,7 @@
           awardAirBonus(airRewardAmount(AIR_TIME_REWARD), 'Полёт');
         }
       } else {
+        if (justLanded) showCleanLanding();
         groundedOnce = true;
         airEpisode = 0;
         airSpinAngle = 0;
@@ -4582,6 +4740,7 @@
     fuelMeters: $('fuelMeters'), fuelWarn: $('fuelWarn'), canDist: $('canDist'),
     speedVal: $('speedVal'), speedFill: $('speedFill'),
     airHint: $('airHint'), airHintText: $('airHintText'),
+    coastHint: $('coastHint'),
     continueCard: $('continueCard'), continueMeta: $('continueMeta')
   };
   const hudCache = {
@@ -4627,6 +4786,9 @@
       ui.fuelWrap.classList.toggle('fuel-low', low);
       hudCache.low = low;
     }
+    ui.fuelWrap.classList.toggle('fuel-critical', f < 8);
+    const coasting = state === 'play' && fuel <= 0 && Math.abs(car.vx) >= 16;
+    ui.coastHint.hidden = !coasting;
     const canDist = nextCanDistanceM();
     if (canDist !== hudCache.canDist){
       ui.canDist.textContent = canDist === null ? 'до канистры —' : 'до канистры ' + formatCompact(canDist) + ' м';
@@ -4822,8 +4984,19 @@
       'Сцепление ' + delta(c.mu),
       'Воздух ' + delta(c.air),
       'Реверс ' + delta(c.brake),
-      'Подвеска ' + delta(c.susp)
+      'Подвеска ' + delta(c.susp),
+      'Бак ' + Math.round((+c.tank || 1)*100) + ' %'
     ];
+  }
+
+  function medalRow(best){
+    const b = Math.max(0, Math.floor(+best || 0));
+    return MEDAL_DISTANCES.map(d => {
+      const earned = b >= d;
+      const label = (earned ? 'Медаль ' : 'Медаль не получена: ') + d + ' метров';
+      return '<span class="medal' + (earned ? ' earned' : '') + '" role="listitem" aria-label="' + label + '">' +
+        (earned ? '★' : '☆') + ' ' + d + ' м</span>';
+    }).join('');
   }
 
   function renderMapPanel(){
@@ -4840,7 +5013,8 @@
         '</span>' +
         '<span class="pick-info"><b>' + m.name + '</b><span>' + m.short + '</span>' +
           '<span class="pick-tags">' + tags + '</span>' +
-          '<em class="pick-rec">Цель: ' + formatGoal(goal) + ' м · Рекорд: ' + (best ? formatCoins(best) + ' м' : 'пока нет') + '</em></span>' +
+          '<em class="pick-rec">Цель: ' + formatGoal(goal) + ' м · Рекорд: ' + (best ? formatCoins(best) + ' м' : 'пока нет') + '</em>' +
+          '<span class="medal-row" role="list" aria-label="Медали за дистанцию">' + medalRow(best) + '</span></span>' +
         '<span class="pick-badge">' + (sel ? 'Выбрана' : 'Выбрать') + '</span>' +
       '</button>';
     }).join('');
@@ -5426,6 +5600,8 @@
     const badge = $('overRecordBadge');
     if (badge) badge.hidden = !crashNewRecord;
     if (crashNewRecord && $('overRecordDelta')) $('overRecordDelta').textContent = '+' + formatCoins(crashRecordDelta) + ' м';
+    const overMedals = $('overMedals');
+    if (overMedals) overMedals.innerHTML = medalRow(Math.floor(distance));
     if ($('overCredited')) $('overCredited').textContent = '+' + formatCoins(crashCredited);
     if ($('overWallet')) $('overWallet').textContent = formatCoins(crashWallet);
     const coinsLabel = $('overCoinsLabel');
@@ -5553,7 +5729,12 @@
     dt = Math.min(dt, 0.05);
     time += dt;
 
-    if (state === 'play' || state === 'menu' || state === 'over'){
+    if (crashFreeze > 0) crashFreeze = Math.max(0, crashFreeze - dt);
+    crashFlash = Math.max(0, crashFlash - dt*4.2);
+
+    if (crashFreeze > 0){
+      acc = 0;
+    } else if (state === 'play' || state === 'menu' || state === 'over'){
       acc += dt;
       let steps = 0;
       while (acc >= FD && steps < 30){
