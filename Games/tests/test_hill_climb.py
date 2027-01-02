@@ -22,6 +22,9 @@ SAVE_KEYS = (
     "hcr_car",
     "hcr_upgrades",
     "hcr_muted",
+    "hcr_music_muted",
+    "hcr_music_volume",
+    "hcr_controls",
     "hcr_run",
 )
 
@@ -1154,7 +1157,7 @@ class HillClimbContractTests(unittest.TestCase):
     def test_narrow_portrait_menu_tabs_and_continue_fit(self) -> None:
         tabs = re.search(r"\.menu-tabs\s*\{([^}]*)\}", self.html)
         self.assertIsNotNone(tabs)
-        self.assertIn("repeat(3,minmax(0,1fr))", tabs.group(1))
+        self.assertIn("repeat(4,minmax(0,1fr))", tabs.group(1))
         self.assertRegex(self.html, r"#continueBtn\s*\{[^}]*flex:none")
         self.assertRegex(
             self.html,
@@ -2253,6 +2256,269 @@ class HillClimbContractTests(unittest.TestCase):
         card_start = portal.index('class="card hill"')
         card_end = portal.index("</a>", card_start)
         self.assertIn("без сети", portal[card_start:card_end])
+
+
+    def test_procedural_music_graph_loop_and_mute_contract(self) -> None:
+        for marker in (
+            "MUSIC_MUTED_KEY = 'hcr_music_muted'",
+            "MUSIC_VOLUME_KEY = 'hcr_music_volume'",
+            "const MUSIC_BPM",
+            "const MUSIC_BARS",
+            "const MUSIC_CHORDS",
+            "const MUSIC_MELODY",
+            "function musicTone(",
+            "function scheduleMusicStep(",
+            "function updateMusic(",
+            "function syncMusic(",
+            "function musicShouldPlay(",
+            "function toggleMusic(",
+            "function setMusicVolume(",
+        ):
+            self.assertIn(marker, self.html, marker)
+        # Оригинальный петлевой мотив: 8 тактов по 8 долей (64 шага), гармония и мелодия.
+        bpm = re.search(r"const MUSIC_BPM\s*=\s*(\d+);", self.html)
+        self.assertIsNotNone(bpm)
+        self.assertGreaterEqual(int(bpm.group(1)), 80)
+        self.assertLessEqual(int(bpm.group(1)), 132)
+        self.assertRegex(self.html, r"const MUSIC_BARS\s*=\s*8;")
+        chords = re.search(r"const MUSIC_CHORDS\s*=\s*\[(.*?)\n  \];", self.html, re.S)
+        self.assertIsNotNone(chords)
+        self.assertGreaterEqual(chords.group(1).count("{"), 8)
+        melody = re.search(r"const MUSIC_MELODY\s*=\s*\[(.*?)\n  \];", self.html, re.S)
+        self.assertIsNotNone(melody)
+        notes = re.findall(r"\d+", melody.group(1))
+        self.assertEqual(len(notes), 64)
+        self.assertTrue(any(int(n) > 0 for n in notes))
+        # Граф: шина/фильтр музыки идут в master, master — в лимитер-компрессор без клиппинга.
+        self.assertIn("createDynamicsCompressor", self.html)
+        lim = re.search(r"function makeLimiter\(ac\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(lim)
+        lim_block = lim.group(1)
+        self.assertIn("threshold", lim_block)
+        ratio = re.search(r"ratio\.value\s*=\s*([\d.]+)", lim_block)
+        self.assertIsNotNone(ratio)
+        self.assertGreaterEqual(float(ratio.group(1)), 4)
+        unlock_start = self.html.index("function unlockAudio()")
+        unlock_end = self.html.index("function beep(", unlock_start)
+        unlock = self.html[unlock_start:unlock_end]
+        for marker in (
+            "makeLimiter(ac)",
+            "master.connect(limiter)",
+            "limiter.connect(ac.destination)",
+            "createGain()",
+            "musicFilter",
+            "musicBus",
+            "syncMusic()",
+        ):
+            self.assertIn(marker, unlock, marker)
+        # Музыка звучит только в заезде, после unlockAudio/жеста, без mute и в видимой вкладке.
+        should = re.search(r"function musicShouldPlay\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(should)
+        should_block = should.group(1)
+        for marker in (
+            "audio.ctx",
+            "state === 'play'",
+            "!audio.muted",
+            "!audio.musicMuted",
+            "!document.hidden",
+            "audio.musicVolume > 0",
+        ):
+            self.assertIn(marker, should_block, marker)
+        # Mute/stop на паузе, аварии, выключенном звуке и сворачивании вкладки.
+        sync_start = self.html.index("function syncHudActions()")
+        sync_end = self.html.index("\n  }", sync_start) + 4
+        self.assertIn("syncMusic()", self.html[sync_start:sync_end])
+        vis_start = self.html.index("document.addEventListener('visibilitychange'")
+        vis_end = self.html.index("\n  });", vis_start) + 6
+        vis = self.html[vis_start:vis_end]
+        for marker in ("resetInputs()", "syncMusic()", "suspendAudio()"):
+            self.assertIn(marker, vis, marker)
+        blur_start = self.html.index("window.addEventListener('blur', () => {")
+        blur_end = self.html.index("});", blur_start) + 3
+        blur = self.html[blur_start:blur_end]
+        for marker in ("pauseGame()", "syncMusic()", "suspendAudio()"):
+            self.assertIn(marker, blur, marker)
+        # Отдельные настройки музыки: вкл/выкл, громкость 0–100 %, сохранение и синхронизация.
+        self.assertIn("safeGet(MUSIC_MUTED_KEY)", self.html)
+        self.assertIn("safeGet(MUSIC_VOLUME_KEY)", self.html)
+        toggle = re.search(r"function toggleMusic\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(toggle)
+        for marker in (
+            "audio.musicMuted = !audio.musicMuted",
+            "safeSet(MUSIC_MUTED_KEY",
+            "syncSettingsUI()",
+            "syncMusic()",
+            "unlockAudio()",
+        ):
+            self.assertIn(marker, toggle.group(1), marker)
+        volume = re.search(r"function setMusicVolume\(v\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(volume)
+        for marker in (
+            "clamp(",
+            ", 0, 100)",
+            "safeSet(MUSIC_VOLUME_KEY",
+            "syncSettingsUI()",
+            "syncMusic()",
+        ):
+            self.assertIn(marker, volume.group(1), marker)
+        sync_match = re.search(
+            r"registerGameSync\('hill-climb',\s*\[(.*?)\]\)", self.html, re.S
+        )
+        self.assertIsNotNone(sync_match)
+        sync_block = sync_match.group(1)
+        for key in ("hcr_muted", "hcr_music_muted", "hcr_music_volume", "hcr_controls"):
+            self.assertIn(key, sync_block, key)
+        # Настройки музыки и управления переживают сброс прогресса.
+        reset_fn = re.search(r"function resetProgress\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(reset_fn)
+        for key in ("hcr_music_muted", "hcr_music_volume", "hcr_controls"):
+            self.assertNotIn(key, reset_fn.group(1), key)
+        desc = re.search(r'id="resetDesc"[^>]*>([^<]*)<', self.html)
+        self.assertIsNotNone(desc)
+        desc_text = desc.group(1).lower()
+        self.assertIn("музык", desc_text)
+        self.assertIn("управлен", desc_text)
+        # Отладочное состояние музыки и живые элементы настроек в меню и на паузе.
+        state_start = self.html.index("get audioState(){")
+        state_end = self.html.index("\n    },", state_start) + 7
+        audio_state = self.html[state_start:state_end]
+        for marker in (
+            "muted:", "unlocked:", "musicMuted:", "musicVolume:",
+            "musicActive:", "musicGain:",
+        ):
+            self.assertIn(marker, audio_state, marker)
+        for container_id in ("panelSettings", "paused"):
+            c_start = self.html.index(f'id="{container_id}"')
+            if container_id == "paused":
+                c_end = self.html.index('id="resetDialog"', c_start)
+            else:
+                c_end = self.html.index("</section>", c_start)
+            block = self.html[c_start:c_end]
+            for marker in (
+                "js-music-toggle",
+                "js-music-volume",
+                'min="0" max="100"',
+                'data-controls="standard"',
+                'data-controls="large"',
+                'data-controls="hidden"',
+                "Стандарт", "Крупные", "Скрыть",
+            ):
+                self.assertIn(marker, block, f"{container_id}: {marker}")
+
+    def test_pedal_control_modes_css_persistence_and_sync_contract(self) -> None:
+        self.assertIn("CONTROLS_KEY = 'hcr_controls'", self.html)
+        for marker in (
+            "const CONTROLS_MODES = ['standard', 'large', 'hidden']",
+            "function applyControlsMode(mode)",
+            "function setControlsMode(mode)",
+            "function syncSettingsUI()",
+        ):
+            self.assertIn(marker, self.html, marker)
+        set_mode = re.search(r"function setControlsMode\(mode\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(set_mode)
+        for marker in (
+            "CONTROLS_MODES.includes(mode)",
+            "safeSet(CONTROLS_KEY",
+            "applyControlsMode(",
+            "syncSettingsUI()",
+        ):
+            self.assertIn(marker, set_mode.group(1), marker)
+        apply = re.search(r"function applyControlsMode\(mode\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(apply)
+        for marker in (
+            "document.body.classList.toggle('controls-large'",
+            "document.body.classList.toggle('controls-hidden'",
+            "document.body.dataset.controls = mode",
+        ):
+            self.assertIn(marker, apply.group(1), marker)
+        # Применяется сразу без перезагрузки, читается из сохранения при старте.
+        self.assertNotIn("location.reload", self.html)
+        self.assertIn("safeGet(CONTROLS_KEY)", self.html)
+        self.assertIn("CONTROLS_MODES.includes(savedControls)", self.html)
+        self.assertRegex(
+            self.html,
+            r"document\.querySelectorAll\('\.js-controls-mode'\)",
+        )
+        self.assertIn("setControlsMode(btn.dataset.controls)", self.html)
+        # CSS режимов: скрыть, крупные педали и сдвиг HUD, чтобы не перекрывать друг друга.
+        hidden_css = re.search(r"body\.controls-hidden \.pedals\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(hidden_css)
+        self.assertIn("display:none", hidden_css.group(1))
+        large_pedal = re.search(r"body\.controls-large \.pedal\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(large_pedal)
+        width = re.search(r"width:clamp\((\d+)px", large_pedal.group(1))
+        height = re.search(r"height:clamp\((\d+)px", large_pedal.group(1))
+        self.assertIsNotNone(width)
+        self.assertIsNotNone(height)
+        self.assertGreater(int(width.group(1)), 132)
+        self.assertGreater(int(height.group(1)), 132)
+        self.assertRegex(
+            self.html,
+            r"body\.controls-large #speedo\{[^}]*bottom:calc\(\d+px \+ env\(safe-area-inset-bottom\)\)",
+        )
+        mobile = self._css_block(self.html, "@media (max-width:640px){")
+        self.assertRegex(
+            mobile,
+            r"body\.controls-large #fuelWrap,body\.controls-large #speedo\{[^}]*"
+            r"bottom:calc\(\d+px \+ env\(safe-area-inset-bottom\)\)",
+        )
+        low = self._css_block(self.html, "@media (max-height:520px){")
+        self.assertRegex(
+            low,
+            r"body\.controls-large #fuelWrap\{[^}]*bottom:auto",
+        )
+        self.assertRegex(
+            low,
+            r"body\.controls-large #speedo\{[^}]*bottom:calc\(\d+px \+ env\(safe-area-inset-bottom\)\)",
+        )
+        # Полноэкранные зоны и клавиатура не зависят от режима педалей.
+        self.assertIn("body.playing:not(.modal-open) .hold-zone{pointer-events:auto}", self.html)
+        self.assertIn("function isGasKey(code)", self.html)
+        self.assertIn("function isBrakeKey(code)", self.html)
+        # Вкладка настроек в меню и aria-связки.
+        tab = re.search(r'<button[^>]*id="tabSettings"[^>]*>', self.html)
+        self.assertIsNotNone(tab)
+        self.assertIn('aria-controls="panelSettings"', tab.group(0))
+        panel = re.search(r'<section[^>]*id="panelSettings"[^>]*>', self.html)
+        self.assertIsNotNone(panel)
+        self.assertIn('aria-labelledby="tabSettings"', panel.group(0))
+        self.assertIn("hidden", panel.group(0))
+        nav = re.search(r"function handleMenuTabKeydown\(e\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(nav)
+        self.assertIn("'Settings'", nav.group(1))
+        # Настройки педалей доступны и в меню, и на паузе (возврат из режима «Скрыть»).
+        for container_id in ("panelSettings", "paused"):
+            c_start = self.html.index(f'id="{container_id}"')
+            c_end = (
+                self.html.index('id="resetDialog"', c_start)
+                if container_id == "paused"
+                else self.html.index("</section>", c_start)
+            )
+            block = self.html[c_start:c_end]
+            self.assertIn('role="group"', block)
+            self.assertIn("aria-label=\"Вид педалей\"", block)
+            for mode in ("standard", "large", "hidden"):
+                self.assertIn(f'data-controls="{mode}"', block)
+        # Цели ≥44 px для новых элементов настроек.
+        for selector, needle in (
+            (r"\.settings-toggle\s*\{([^}]*)\}", "min-height:44px"),
+            (r"\.music-range\s*\{([^}]*)\}", "min-height:44px"),
+            (r"\.mode-btn\s*\{([^}]*)\}", "min-height:44px"),
+            (r"\.mode-btn\s*\{([^}]*)\}", "min-width:44px"),
+        ):
+            match = re.search(selector, self.html)
+            self.assertIsNotNone(match, selector)
+            self.assertIn(needle, match.group(1), selector)
+
+    def test_readme_documents_music_and_pedal_settings(self) -> None:
+        text = self.readme.lower()
+        for word in (
+            "музык", "процедурн", "громкост", "0–100", "стандарт", "крупные",
+            "скрыть", "hcr_music_muted", "hcr_music_volume", "hcr_controls",
+            "полноэкранн", "клавиатур", "сохран",
+        ):
+            self.assertIn(word, text, word)
+        self.assertNotIn("тормоз", text)
 
 
 if __name__ == "__main__":

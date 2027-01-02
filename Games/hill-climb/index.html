@@ -153,6 +153,9 @@
   .pedal.active{transform:scale(.92)}
   .pedal.gas.active{background:radial-gradient(circle at 38% 30%,rgba(255,225,140,.75),rgba(255,150,40,.35) 62%),rgba(28,40,60,.82)}
   .pedal.reverse.active{background:radial-gradient(circle at 38% 30%,rgba(200,225,255,.6),rgba(90,140,220,.25) 62%),rgba(24,38,60,.82)}
+  body.controls-hidden .pedals{display:none}
+  body.controls-large .pedal{width:clamp(148px,19vw,176px);height:clamp(148px,19vw,176px)}
+  body.controls-large #fuelWrap,body.controls-large #speedo{bottom:calc(200px + env(safe-area-inset-bottom))}
 
   /* ---------------- overlays ---------------- */
   .overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:flex-start;justify-content:center;
@@ -246,7 +249,7 @@
   #menu.overlay{overflow:hidden}
   #playBtn{flex:none}
   .menu-tagline{margin:7px 4px 0;font-size:var(--fs-small);line-height:1.4;color:#a9bddb}
-  .menu-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:13px 0 11px}
+  .menu-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:13px 0 11px}
   .menu-tab{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:0;padding:10px 6px;
     border-radius:12px;background:var(--panel);border:1px solid rgba(255,255,255,.1);
     color:#d3e0f3;font-family:inherit;font-size:clamp(12.5px,calc(.45vw + 11.5px),14.5px);font-weight:800;letter-spacing:.1px;
@@ -392,6 +395,34 @@
   .reset-link{display:inline-flex;align-items:center;margin:0;font-size:clamp(12px,calc(.4vw + 11px),14px);color:#ff9b8a}
   .reset-link:hover{color:#ffd0c7}
 
+  /* настройки музыки и управления */
+  .settings-block{display:flex;flex-direction:column;gap:8px;text-align:left;min-width:0}
+  .settings-title{font-size:var(--fs-caption);font-weight:800;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
+  .settings-row{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:5px 7px;border-radius:12px;
+    background:var(--panel);border:1px solid rgba(255,255,255,.08);min-width:0}
+  .settings-label{font-size:var(--fs-caption);font-weight:800;color:#d3e0f3;letter-spacing:.2px;flex:none}
+  .settings-toggle{display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:0 1 auto;min-width:0;
+    min-height:44px;padding:8px 8px;border-radius:11px;border:1px solid rgba(255,255,255,.16);
+    background:rgba(255,255,255,.06);color:#eaf2ff;font-family:inherit;font-size:var(--fs-small);font-weight:800;
+    cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+  .settings-toggle:hover{background:rgba(255,255,255,.11)}
+  .settings-toggle[aria-pressed="false"]{color:#ffd0c2;border-color:rgba(255,120,80,.35);background:rgba(255,120,80,.1)}
+  .settings-toggle .ico{width:1.1em;height:1.1em}
+  .music-range{flex:1 1 42px;min-width:42px;min-height:44px;height:44px;margin:0;accent-color:#ffc443;cursor:pointer}
+  .settings-value{flex:none;min-width:36px;text-align:right;font-size:var(--fs-small);font-weight:800;color:#ffd66b;
+    font-variant-numeric:tabular-nums}
+  .mode-btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;flex:1 1 auto;min-width:0}
+  .mode-btn{min-width:44px;min-height:44px;padding:6px 2px;border-radius:11px;
+    border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#d3e0f3;
+    font-family:inherit;font-size:clamp(11px,1.05vw,13px);font-weight:800;letter-spacing:.1px;cursor:pointer;
+    white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+  .mode-btn:hover{background:rgba(255,255,255,.1)}
+  .mode-btn.active{border-color:rgba(255,196,67,.55);color:#ffd66b;
+    background:linear-gradient(rgba(255,196,67,.16),rgba(255,196,67,.16)),var(--panel)}
+  .settings-note{margin:0 2px;font-size:var(--fs-caption);line-height:1.35;color:var(--muted)}
+  .pause-settings{margin:0 0 10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.1);gap:6px}
+  .pause-settings .settings-row{padding:5px 7px}
+
   .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 6px}
   .stat{padding:11px 8px 10px;border-radius:14px;background:var(--panel);
     border:1px solid rgba(255,255,255,.08)}
@@ -403,6 +434,8 @@
     letter-spacing:.1px;overflow-wrap:anywhere}
   .pause-hint{font-size:var(--fs-small);line-height:1.35;color:var(--muted);margin:0 2px 10px;text-align:center}
   .pause-hint b{color:#d3e0f3;font-weight:800}
+  #paused .card .tagline{display:none}
+  #paused .pause-settings .settings-title,#paused .pause-settings .settings-note{display:none}
 
   @media (max-width:640px){
     #hud{padding:calc(8px + env(safe-area-inset-top)) calc(116px + env(safe-area-inset-right)) 0 calc(10px + env(safe-area-inset-left));
@@ -426,6 +459,7 @@
     .fuelTrack{width:82px;height:9px}
     #airHint{top:calc(88px + env(safe-area-inset-top));max-width:calc(100vw - 24px);
       white-space:normal;text-align:center;font-size:var(--fs-small);padding:6px 10px}
+    body.controls-large #fuelWrap,body.controls-large #speedo{bottom:calc(176px + env(safe-area-inset-bottom))}
   }
   @media (max-width:560px){
     .overlay{padding:calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
@@ -440,9 +474,11 @@
     .menu-tagline,.menu-hint{display:none}
     .menu-hint.touch-hint{display:block;margin:4px 2px 0;font-size:var(--fs-caption);line-height:1.3;text-align:center}
     .menu-tabs{gap:6px;margin:8px 0 6px}
-    .menu-tab{font-size:clamp(11px,3.2vw,13px);padding:9px 4px;gap:5px}
-    .menu-tab .mt-ico{font-size:16px}
+    .menu-tab{font-size:clamp(11px,3.2vw,13px);padding:9px 2px;gap:5px;letter-spacing:0}
+    .menu-tab .mt-ico{display:none}
     .menu-panels{min-height:152px}
+    .settings-block{gap:6px}
+    .settings-block .settings-note{display:none}
     .brand-top{font-size:clamp(26px,8vw,34px)}
     #playBtn{padding:11px 14px;min-height:44px}
     .continue-card{padding:5px 8px;gap:3px;margin-top:4px}
@@ -458,7 +494,8 @@
     .upg-pips{margin-top:4px}
   }
   @media (max-width:360px){
-    .menu-tab{font-size:11px;gap:3px;padding:8px 2px}
+    .menu-tab{font-size:11px;gap:3px;padding:8px 0;letter-spacing:-.25px}
+    .mode-btn{padding:6px 0;letter-spacing:0}
     .menu-tab .mt-ico{font-size:16px}
     #hud{padding-right:calc(110px + env(safe-area-inset-right))}
     .hud-side{gap:4px}
@@ -530,6 +567,8 @@
   /* невысокие окна (телефон в ландшафте): две колонки и один внутренний скролл */
   @media (max-height:520px){
     #fuelWrap{top:calc(56px + env(safe-area-inset-top));bottom:auto}
+    body.controls-large #fuelWrap{top:calc(56px + env(safe-area-inset-top));bottom:auto}
+    body.controls-large #speedo{bottom:calc(190px + env(safe-area-inset-bottom))}
     .overlay{padding:calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
       calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));align-items:center}
     #menu{overflow:hidden}
@@ -541,14 +580,14 @@
       max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       padding:10px 14px;
       display:grid;
-      grid-template-columns:minmax(140px,200px) minmax(0,1fr);
+      grid-template-columns:minmax(170px,225px) minmax(0,1fr);
       grid-template-rows:auto auto auto auto auto auto auto 1fr auto;
       grid-template-areas:
         "brand tabs"
         "account panels"
         "play panels"
         "hint panels"
-        "continue continue"
+        "continue panels"
         "best panels"
         "links panels"
         "spacer panels"
@@ -563,8 +602,9 @@
     #menu .menu-tagline{display:none}
     #menu .menu-hint{grid-area:hint;margin:0;font-size:11px;line-height:1.25;text-align:center}
     #menu .menu-card .account-slot{grid-area:account;display:flex;justify-content:center}
-    #menu .menu-tabs{grid-area:tabs;margin:0;gap:6px}
-    #menu .menu-tab{padding:8px 4px;min-height:44px;font-size:11.5px}
+    #menu .menu-tabs{grid-area:tabs;margin:0;gap:4px}
+    #menu .menu-tab{padding:8px 2px;min-height:44px;font-size:11px;gap:3px}
+    #menu .menu-tab .mt-ico{font-size:13px}
     #menu .menu-panels{grid-area:panels;min-height:0;height:100%;width:100%;overflow-y:auto;padding-right:4px}
     #menu .panel-head{margin-bottom:4px}
     #menu .pick-card{padding:5px 8px;gap:8px}
@@ -608,15 +648,21 @@
     #over #reviveBtn{order:3;flex:1.35;margin-top:0}
     #over #overActionBtn{order:1}
     #over .portal-link.over-portal{margin-top:4px;padding:4px 10px;font-size:var(--fs-caption)}
-    #paused .card{max-width:420px!important;
+    #paused .card{max-width:560px!important;
       max-height:calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-      padding:12px 18px}
-    #paused .card .tagline{margin:4px 0 6px;font-size:var(--fs-desc)}
+      padding:12px 18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
+    #paused .card > *{grid-column:1/-1;min-width:0}
+    #paused .card > .btn,#paused .card > .portal-link.full{grid-column:auto;width:100%;margin:0}
+    #paused .card .tagline{display:none}
     #paused .pause-context{margin:2px 0 4px;font-size:var(--fs-small)}
-    #paused .pause-hint{margin:0 2px 6px;font-size:var(--fs-caption);line-height:1.25}
-    #paused .btn.ghost{margin-top:6px;padding:9px 14px}
-    #paused .portal-link.full{margin-top:6px;padding:8px 12px}
+    #paused .pause-hint{margin:0 2px 4px;font-size:var(--fs-caption);line-height:1.25}
+    #paused .pause-settings{margin:0 0 6px;padding-top:4px;gap:4px}
+    #paused .pause-settings .settings-title{display:none}
+    #paused .pause-settings .settings-row{padding:3px 6px;gap:6px}
+    #paused .pause-settings .settings-note{display:none}
+    #paused .btn.ghost{margin-top:4px;padding:8px 14px}
+    #paused .portal-link.full{margin-top:4px;padding:8px 12px}
     #resetDialog .card{padding:12px 18px;overflow-y:auto;
       max-height:calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
@@ -683,7 +729,8 @@
     <div class="menu-tabs" id="menuTabs" role="tablist" aria-label="Разделы меню">
       <button type="button" class="menu-tab" id="tabMap" role="tab" aria-selected="false" aria-controls="panelMap" tabindex="-1" data-panel="Map"><span class="mt-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2 6-2.5v13L15 19l-6-2-6 2.5z"/><path d="M9 4v13M15 6v13"/></svg></span>Карта</button>
       <button type="button" class="menu-tab active" id="tabCar" role="tab" aria-selected="true" aria-controls="panelCar" tabindex="0" data-panel="Car"><span class="mt-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15.5l1.8-5A2 2 0 0 1 6.7 9h7.6a2 2 0 0 1 1.7 1l1.5 2.6 2.1.7A2 2 0 0 1 21 15.2V18h-3"/><path d="M3 18v-2.5h11"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>Машина</button>
-      <button type="button" class="menu-tab" id="tabUpgrade" role="tab" aria-selected="false" aria-controls="panelUpgrade" tabindex="-1" data-panel="Upgrade"><span class="mt-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg></span>Улучшения</button>
+      <button type="button" class="menu-tab" id="tabUpgrade" role="tab" aria-selected="false" aria-controls="panelUpgrade" tabindex="-1" data-panel="Upgrade"><span class="mt-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg></span>Тюнинг</button>
+      <button type="button" class="menu-tab" id="tabSettings" role="tab" aria-selected="false" aria-controls="panelSettings" tabindex="-1" data-panel="Settings"><span class="mt-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></span>Опции</button>
     </div>
 
     <div class="menu-panels">
@@ -710,6 +757,26 @@
         <div class="upg-wallet" id="upgWalletWrap">В кошельке: <b id="upgWallet">0</b><span class="coin" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.2l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5z" fill="currentColor" stroke="none"/></svg></span></div>
         <div class="upg-grid" id="upgGrid"></div>
         <div class="panel-note" id="upgNote" role="status" aria-live="polite" aria-atomic="true">Улучшения покупаются за монеты и сохраняются для каждой машины.</div>
+      </section>
+
+      <section class="menu-panel" id="panelSettings" role="tabpanel" aria-labelledby="tabSettings" hidden>
+        <div class="panel-head"><span>НАСТРОЙКИ</span><span class="panel-sub">музыка и педали</span></div>
+        <div class="settings-block">
+          <div class="settings-row">
+            <button type="button" class="settings-toggle js-music-toggle" aria-label="Выключить музыку" aria-pressed="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg> Музыка</button>
+            <input type="range" class="music-range js-music-volume" min="0" max="100" step="5" value="65" aria-label="Громкость музыки">
+            <output class="settings-value js-music-value" aria-hidden="true">65%</output>
+          </div>
+          <div class="settings-row" role="group" aria-label="Вид педалей">
+            <span class="settings-label">Педали</span>
+            <div class="mode-btns">
+              <button type="button" class="mode-btn js-controls-mode active" data-controls="standard" aria-pressed="true">Стандарт</button>
+              <button type="button" class="mode-btn js-controls-mode" data-controls="large" aria-pressed="false">Крупные</button>
+              <button type="button" class="mode-btn js-controls-mode" data-controls="hidden" aria-pressed="false">Скрыть</button>
+            </div>
+          </div>
+          <p class="settings-note">Режим «Скрыть» убирает педали; вернуть их можно здесь или на паузе. Полноэкранные зоны и клавиатура работают всегда.</p>
+        </div>
       </section>
     </div>
 
@@ -764,6 +831,22 @@
     <p class="tagline" style="margin:4px 0 10px">Отдохни, горы подождут.</p>
     <div class="pause-hint keys-hint"><b>P</b> или <b>Esc</b> — продолжить · <b>R</b> — заново · <b>M</b> — звук</div>
     <div class="pause-hint touch-hint">Кнопки ниже: продолжить заезд, начать заново или выйти в меню.</div>
+    <div class="settings-block pause-settings">
+      <div class="settings-row">
+        <button type="button" class="settings-toggle js-music-toggle" aria-label="Выключить музыку" aria-pressed="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg> Музыка</button>
+        <input type="range" class="music-range js-music-volume" min="0" max="100" step="5" value="65" aria-label="Громкость музыки">
+        <output class="settings-value js-music-value" aria-hidden="true">65%</output>
+      </div>
+      <div class="settings-row" role="group" aria-label="Вид педалей">
+        <span class="settings-label">Педали</span>
+        <div class="mode-btns">
+          <button type="button" class="mode-btn js-controls-mode active" data-controls="standard" aria-pressed="true">Стандарт</button>
+          <button type="button" class="mode-btn js-controls-mode" data-controls="large" aria-pressed="false">Крупные</button>
+          <button type="button" class="mode-btn js-controls-mode" data-controls="hidden" aria-pressed="false">Скрыть</button>
+        </div>
+      </div>
+      <p class="settings-note">Режим «Скрыть» убирает педали; вернуть их можно здесь или в меню. Полноэкранные зоны и клавиатура работают всегда.</p>
+    </div>
     <button type="button" class="btn primary" id="resumeBtn" data-autofocus>Продолжить</button>
     <button type="button" class="btn ghost" id="restartBtn">Заново</button>
     <button type="button" class="btn ghost" id="quitBtn">В главное меню</button>
@@ -774,7 +857,7 @@
 <div class="overlay" id="resetDialog" role="alertdialog" aria-modal="true" aria-labelledby="resetTitle" aria-describedby="resetDesc" aria-hidden="true" inert>
   <div class="card alert-card">
     <div class="over-title" id="resetTitle">Сбросить прогресс?</div>
-    <p class="alert-text" id="resetDesc">Удалятся рекорды, монеты, улучшения и сохранённый заезд. Настройка звука сохранится.</p>
+    <p class="alert-text" id="resetDesc">Удалятся рекорды, монеты, улучшения и сохранённый заезд. Настройки звука, музыки и управления сохранятся.</p>
     <div class="alert-actions">
       <button type="button" class="btn ghost" id="resetCancelBtn" data-autofocus>Отмена</button>
       <button type="button" class="btn danger" id="resetConfirmBtn">Сбросить</button>
@@ -1082,12 +1165,21 @@
   };
   if (typeof SAVE.upgrades !== 'object' || !SAVE.upgrades || Array.isArray(SAVE.upgrades)) SAVE.upgrades = {};
 
+  /* настройки музыки и вида педалей */
+  const MUSIC_MUTED_KEY = 'hcr_music_muted';
+  const MUSIC_VOLUME_KEY = 'hcr_music_volume';
+  const CONTROLS_KEY = 'hcr_controls';
+  const CONTROLS_MODES = ['standard', 'large', 'hidden'];
+  const savedControls = safeGet(CONTROLS_KEY);
+  let controlsMode = CONTROLS_MODES.includes(savedControls) ? savedControls : 'standard';
+
   /* рекорды: по карте и по паре «карта + машина» */
   const BEST_MAP_KEY = 'hcr_best_map';
   const BEST_COMBO_KEY = 'hcr_best_combo';
   if (window.GamesAccount){
     window.GamesAccount.registerGameSync('hill-climb', [
       'hcr_best', 'hcr_coins', 'hcr_map', 'hcr_car', 'hcr_upgrades', 'hcr_muted',
+      'hcr_music_muted', 'hcr_music_volume', 'hcr_controls',
       BEST_MAP_KEY, BEST_COMBO_KEY, RUN_KEY
     ]);
   }
@@ -1675,10 +1767,121 @@
 
   /* ======================= звук ======================= */
   const audio = {
-    ctx:null, muted:false, master:null, engine:null, surface:null,
+    ctx:null, muted:false, musicMuted:false, musicVolume:65,
+    master:null, limiter:null, engine:null, surface:null, music:null,
     noiseBuffer:null, rpm:0, load:0, speed:0, skid:0, tire:0, lastAt:0
   };
   try{ audio.muted = safeGet('hcr_muted') === '1'; }catch(_){}
+  try{ audio.musicMuted = safeGet(MUSIC_MUTED_KEY) === '1'; }catch(_){}
+  try{
+    const mv = parseInt(safeGet(MUSIC_VOLUME_KEY) || '', 10);
+    if (isFinite(mv)) audio.musicVolume = clamp(Math.round(mv), 0, 100);
+  }catch(_){}
+
+  /* ======================= музыка ======================= */
+  // Оригинальная процедурная тема: 8 тактов по 8 долей (64 шага),
+  // гармония Dm–Bb–F–C–Dm–Bb–F–A, бас и собственная мелодия.
+  const MUSIC_BPM = 96;
+  const MUSIC_BARS = 8;
+  const MUSIC_STEPS = 8;
+  const MUSIC_CHORDS = [
+    { root:38, triad:[50,53,57] },
+    { root:34, triad:[46,50,53] },
+    { root:41, triad:[41,45,48] },
+    { root:36, triad:[36,40,43] },
+    { root:38, triad:[50,53,57] },
+    { root:34, triad:[46,50,53] },
+    { root:41, triad:[41,45,48] },
+    { root:33, triad:[45,49,52] }
+  ];
+  const MUSIC_MELODY = [
+    74, 0, 77, 74, 0, 72, 74, 0,
+    70, 0, 74, 70, 0, 69, 70, 0,
+    72, 0, 77, 72, 0, 69, 72, 0,
+    67, 0, 72, 76, 0, 72, 67, 0,
+    74, 77, 81, 77, 74, 72, 74, 0,
+    70, 74, 77, 74, 70, 69, 70, 0,
+    72, 76, 77, 72, 69, 72, 69, 0,
+    69, 0, 73, 76, 73, 69, 0, 0
+  ];
+
+  function makeLimiter(ac){
+    const limiter = ac.createDynamicsCompressor();
+    limiter.threshold.value = -16;
+    limiter.knee.value = 18;
+    limiter.ratio.value = 8;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.25;
+    return limiter;
+  }
+  function midiToHz(midi){
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+  function musicTone(midi, when, dur, type, vol){
+    if (!audio.ctx || !audio.music) return;
+    const ac = audio.ctx;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = type || 'triangle';
+    osc.frequency.setValueAtTime(midiToHz(midi), when);
+    const hold = Math.max(0.06, dur);
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), when + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + hold);
+    osc.connect(g);
+    g.connect(audio.music.filter);
+    osc.start(when);
+    osc.stop(when + hold + 0.03);
+    osc.onended = () => { try{ g.disconnect(); }catch(_){} };
+  }
+  function scheduleMusicStep(step, when, stepDur){
+    if (!audio.music) return;
+    const bar = Math.floor(step / MUSIC_STEPS) % MUSIC_BARS;
+    const pos = step % MUSIC_STEPS;
+    const chord = MUSIC_CHORDS[bar];
+    const melody = MUSIC_MELODY[step % MUSIC_MELODY.length];
+    if (melody) musicTone(melody, when, stepDur*0.85, 'triangle', 0.055);
+    if (pos % 2 === 0){
+      const bassOffsets = [0, 0, 7, 0];
+      musicTone(chord.root + bassOffsets[pos / 2], when, stepDur*1.75, 'sine', 0.095);
+    }
+    if (pos === 0 || pos === 4){
+      for (const note of chord.triad) musicTone(note, when, stepDur*2.6, 'sine', 0.017);
+    }
+  }
+  function updateMusic(){
+    if (!audio.ctx || !audio.music) return;
+    const m = audio.music;
+    if (!m.active) return;
+    const ac = audio.ctx;
+    const stepDur = (60 / MUSIC_BPM) / 2;
+    if (m.nextTime < ac.currentTime - 0.25) m.nextTime = ac.currentTime + 0.05;
+    let guard = 0;
+    while (m.nextTime < ac.currentTime + 0.18 && guard++ < 8){
+      scheduleMusicStep(m.step, m.nextTime, stepDur);
+      m.step = (m.step + 1) % (MUSIC_BARS * MUSIC_STEPS);
+      m.nextTime += stepDur;
+    }
+  }
+  function musicShouldPlay(){
+    return !!audio.ctx && state === 'play' && !audio.muted &&
+      !audio.musicMuted && audio.musicVolume > 0 && !document.hidden;
+  }
+  function syncMusic(){
+    if (!audio.ctx || !audio.music) return;
+    const m = audio.music;
+    const ac = audio.ctx;
+    const on = musicShouldPlay();
+    const target = on ? (audio.musicVolume / 100) * 0.72 : 0;
+    m.bus.gain.setTargetAtTime(target, ac.currentTime, on ? 0.05 : 0.035);
+    if (on && !m.active){
+      m.active = true;
+      m.step = 0;
+      m.nextTime = ac.currentTime + 0.06;
+    } else if (!on && m.active){
+      m.active = false;
+    }
+  }
 
   function makeNoiseBuffer(ac){
     const len = Math.floor(ac.sampleRate * 2);
@@ -1743,12 +1946,37 @@
       const ac = new AC();
       const master = ac.createGain();
       master.gain.value = audio.muted ? 0 : 0.85;
-      master.connect(ac.destination);
-      audio.ctx = ac; audio.master = master;
+      const limiter = makeLimiter(ac);
+      master.connect(limiter);
+      limiter.connect(ac.destination);
+      audio.ctx = ac; audio.master = master; audio.limiter = limiter;
       audio.engine = engineAudio(ac, master);
       audio.surface = surfaceAudio(ac, master);
+      const musicFilter = ac.createBiquadFilter();
+      musicFilter.type = 'lowpass';
+      musicFilter.frequency.value = 2600;
+      const musicBus = ac.createGain();
+      musicBus.gain.value = 0;
+      musicFilter.connect(musicBus);
+      musicBus.connect(master);
+      audio.music = { filter: musicFilter, bus: musicBus, step: 0, nextTime: 0, active: false };
+      syncMusic();
       if (ac.state === 'suspended'){ try{ ac.resume(); }catch(_){} }
     }catch(_){}
+  }
+  function suspendAudio(){
+    if (audio.ctx && audio.ctx.state === 'running'){
+      if (audio.music && audio.music.bus){
+        try{
+          audio.music.bus.gain.cancelScheduledValues(audio.ctx.currentTime);
+          audio.music.bus.gain.setValueAtTime(0, audio.ctx.currentTime);
+        }catch(_){}
+      }
+      try{ audio.ctx.suspend(); }catch(_){}
+    }
+  }
+  function resumeAudio(){
+    if (audio.ctx && audio.ctx.state === 'suspended'){ try{ audio.ctx.resume(); }catch(_){} }
   }
 
   function beep(freq, dur, type, vol, delay){
@@ -1814,6 +2042,7 @@
     safeSet('hcr_muted', audio.muted ? '1' : '0');
     syncSoundBtn();
     if (!audio.muted) unlockAudio();
+    syncMusic();
   }
   function syncSoundBtn(){
     const b = $('soundBtn');
@@ -1836,6 +2065,72 @@
   syncSoundBtn();
   $('soundBtn').addEventListener('click', e => { e.preventDefault(); unlockAudio(); toggleSound(); });
   $('menuSoundBtn').addEventListener('click', e => { e.preventDefault(); unlockAudio(); toggleSound(); });
+
+  /* ======================= настройки музыки и педалей ======================= */
+  function toggleMusic(){
+    audio.musicMuted = !audio.musicMuted;
+    safeSet(MUSIC_MUTED_KEY, audio.musicMuted ? '1' : '0');
+    syncSettingsUI();
+    syncMusic();
+    if (!audio.musicMuted) unlockAudio();
+  }
+  function setMusicVolume(v){
+    const n = clamp(Math.round(+v || 0), 0, 100);
+    audio.musicVolume = n;
+    safeSet(MUSIC_VOLUME_KEY, String(n));
+    syncSettingsUI();
+    syncMusic();
+  }
+  function applyControlsMode(mode){
+    document.body.classList.toggle('controls-large', mode === 'large');
+    document.body.classList.toggle('controls-hidden', mode === 'hidden');
+    document.body.dataset.controls = mode;
+  }
+  function setControlsMode(mode){
+    if (!CONTROLS_MODES.includes(mode)) mode = 'standard';
+    controlsMode = mode;
+    safeSet(CONTROLS_KEY, controlsMode);
+    applyControlsMode(mode);
+    syncSettingsUI();
+  }
+  function syncSettingsUI(){
+    for (const b of document.querySelectorAll('.js-music-toggle')){
+      b.innerHTML = audio.musicMuted
+        ? icon('soundOff') + ' Музыка'
+        : icon('soundOn') + ' Музыка';
+      b.setAttribute('aria-pressed', audio.musicMuted ? 'false' : 'true');
+      b.setAttribute('aria-label', audio.musicMuted ? 'Включить музыку' : 'Выключить музыку');
+      b.title = audio.musicMuted ? 'Музыка выключена' : 'Музыка включена';
+    }
+    for (const r of document.querySelectorAll('.js-music-volume')){
+      if (document.activeElement !== r) r.value = String(audio.musicVolume);
+      r.setAttribute('aria-valuetext', audio.musicVolume + '%');
+    }
+    for (const o of document.querySelectorAll('.js-music-value')) o.textContent = audio.musicVolume + '%';
+    for (const b of document.querySelectorAll('.js-controls-mode')){
+      const on = b.dataset.controls === controlsMode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+  for (const b of document.querySelectorAll('.js-music-toggle')){
+    b.addEventListener('click', e => { e.preventDefault(); unlockAudio(); toggleMusic(); });
+  }
+  for (const r of document.querySelectorAll('.js-music-volume')){
+    const applyVolume = () => setMusicVolume(r.value);
+    r.addEventListener('input', applyVolume);
+    r.addEventListener('change', applyVolume);
+  }
+  for (const btn of document.querySelectorAll('.js-controls-mode')){
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      unlockAudio();
+      setControlsMode(btn.dataset.controls);
+      beep(520, 0.07, 'sine', 0.05);
+    });
+  }
+  applyControlsMode(controlsMode);
+  syncSettingsUI();
 
   /* ======================= физика ======================= */
   const FD = 1/240;
@@ -4371,6 +4666,7 @@
     audio.lastAt = nowMs;
     const ac = audio.ctx;
     const t = ac.currentTime;
+    updateMusic();
     const playing = state === 'play' && fuel > 0;
     const surface = surfaceAt(car.x);
     let wheelOmega = 0, groundedCount = 0, slipMax = 0;
@@ -4690,6 +4986,7 @@
     renderUpgrades();
     syncBestLabels();
     updateContinueBtn();
+    syncSettingsUI();
     if (scroller) scroller.scrollTop = scrollTop;
     restoreMenuFocus(focusSel);
   }
@@ -4776,7 +5073,7 @@
   }
 
   let lastMenuPanel = 'Car';
-  const menuScrollTops = { Map:0, Car:0, Upgrade:0 };
+  const menuScrollTops = { Map:0, Car:0, Upgrade:0, Settings:0 };
   function setMenuPanel(name, focusTab){
     const scroller = document.querySelector('.menu-panels');
     if (scroller) menuScrollTops[lastMenuPanel] = scroller.scrollTop;
@@ -4799,7 +5096,7 @@
   }
 
   function handleMenuTabKeydown(e){
-    const names = ['Map', 'Car', 'Upgrade'];
+    const names = ['Map', 'Car', 'Upgrade', 'Settings'];
     const current = (e.currentTarget && e.currentTarget.dataset.panel) || 'Car';
     let idx = names.indexOf(current);
     if (idx < 0) idx = 0;
@@ -4870,7 +5167,7 @@
     if (!el) return;
     el.textContent = '';
     setTimeout(() => {
-      el.textContent = 'Прогресс сброшен. Рекорды, монеты, улучшения и сохранённый заезд очищены. Настройка звука сохранена.';
+      el.textContent = 'Прогресс сброшен. Рекорды, монеты, улучшения и сохранённый заезд очищены. Настройки звука, музыки и управления сохранены.';
     }, 30);
   }
   function resetProgress(){
@@ -5046,6 +5343,7 @@
     document.body.classList.toggle('over-open', state === 'over');
     document.body.classList.toggle('pause-open', state === 'pause');
     document.body.classList.toggle('playing', state === 'play');
+    syncMusic();
     syncOverlayA11y();
   }
 
@@ -5176,6 +5474,7 @@
   }
   function resumeGame(){
     if (state !== 'pause') return;
+    resumeAudio();
     $('paused').classList.remove('show');
     state = 'play';
     syncHudActions();
@@ -5226,8 +5525,12 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden){
       resetInputs();
+      syncMusic();
+      suspendAudio();
       if (state === 'play') pauseGame();
       else if (state === 'pause') saveCheckpoint();
+    } else {
+      resumeAudio();
     }
   });
   window.addEventListener('pagehide', () => {
@@ -5236,7 +5539,7 @@
   window.addEventListener('beforeunload', () => {
     if (state === 'play' || state === 'pause') saveCheckpoint();
   });
-  window.addEventListener('blur', () => { if (state === 'play') pauseGame(); });
+  window.addEventListener('blur', () => { if (state === 'play') pauseGame(); syncMusic(); suspendAudio(); });
   window.addEventListener('contextmenu', e => e.preventDefault());
 
   /* ======================= главный цикл ======================= */
@@ -5294,6 +5597,9 @@
     get audioState(){
       return {
         muted: audio.muted, unlocked: !!audio.ctx,
+        musicMuted: audio.musicMuted, musicVolume: audio.musicVolume,
+        musicActive: !!(audio.music && audio.music.active),
+        musicGain: audio.music && audio.music.bus ? Math.round(audio.music.bus.gain.value*1000)/1000 : 0,
         rpm: Math.round(audio.rpm*1000)/1000,
         load: Math.round(audio.load*1000)/1000,
         tire: Math.round(audio.tire*1000)/1000,
@@ -5301,6 +5607,8 @@
         engineGain: audio.engine ? Math.round(audio.engine.gain.gain.value*1000)/1000 : 0
       };
     },
+    get controlsMode(){ return controlsMode; },
+    toggleMusic, setMusicVolume, setControlsMode,
     get state(){ return state; },
     set state(v){ state = v; },
     get fuel(){ return fuel; },
