@@ -126,6 +126,13 @@
   #airHint.down{border-color:rgba(140,190,255,.6);color:#dcecff}
   #airHint .ah-ico{display:inline-flex;font-size:17px;line-height:1;color:#bfe4ff}
 
+  /* полноэкранные зоны удержания: левая половина — задний ход, правая — газ */
+  .hold-zone{position:fixed;top:0;bottom:0;width:50%;z-index:4;
+    pointer-events:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+  .hold-zone.reverse{left:0}
+  .hold-zone.gas{right:0}
+  body.playing:not(.modal-open) .hold-zone{pointer-events:auto}
+
   /* pedals */
   .pedals{position:fixed;inset:auto 0 calc(18px + env(safe-area-inset-bottom)) 0;z-index:6;
     display:flex;justify-content:space-between;
@@ -140,10 +147,10 @@
     transition:transform .08s ease,background .12s ease;touch-action:none;user-select:none}
   .pedal .pedal-lbl{display:block;font-size:var(--fs-caption);font-weight:800;letter-spacing:.4px;line-height:1;margin-top:2px}
   .pedal.gas{color:#ffe9b8;background:radial-gradient(circle at 38% 30%,rgba(255,210,90,.45),rgba(255,140,30,.12) 62%),rgba(14,26,44,.72)}
-  .pedal.brake{color:#cfe2ff}
+  .pedal.reverse{color:#cfe2ff}
   .pedal.active{transform:scale(.92)}
   .pedal.gas.active{background:radial-gradient(circle at 38% 30%,rgba(255,225,140,.75),rgba(255,150,40,.35) 62%),rgba(28,40,60,.82)}
-  .pedal.brake.active{background:radial-gradient(circle at 38% 30%,rgba(200,225,255,.6),rgba(90,140,220,.25) 62%),rgba(24,38,60,.82)}
+  .pedal.reverse.active{background:radial-gradient(circle at 38% 30%,rgba(200,225,255,.6),rgba(90,140,220,.25) 62%),rgba(24,38,60,.82)}
 
   /* ---------------- overlays ---------------- */
   .overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:flex-start;justify-content:center;
@@ -610,6 +617,8 @@
 <body class="menu-open">
 <canvas id="c" tabindex="-1" aria-hidden="true"></canvas>
 <div class="vignette" aria-hidden="true"></div>
+<div class="hold-zone reverse" id="reverseZone" aria-hidden="true"></div>
+<div class="hold-zone gas" id="gasZone" aria-hidden="true"></div>
 
 <div id="hud">
   <div class="hud-side left">
@@ -629,10 +638,10 @@
 <div id="fuelWrap"><span class="fuelIco" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h14"/><path d="M15 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3"/><rect x="8" y="7" width="4" height="5" rx="1"/></svg></span><div class="fuelBody"><div class="fuelHead"><div class="fuelTrack" id="fuelMeter" role="meter" aria-label="Топливо" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" aria-valuetext="Запас хода"><div class="fuelFill tier-green" id="fuelFill"></div></div><span class="fuelMeters" id="fuelMeters">— м</span></div><span class="fuelWarn" id="fuelWarn" hidden><span class="fw-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 20h18.4z"/><path d="M12 9v5"/><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"/></svg></span> Мало топлива</span><span class="canDist" id="canDist">до канистры —</span></div></div>
 <div id="fuelAnnounce" class="sr-only" role="status" aria-live="polite"></div>
 <div id="speedo" role="group" aria-label="Скорость"><span id="speedVal">0</span><span class="kmh">КМ/Ч</span><i class="speedTrack"><b id="speedFill"></b></i></div>
-<div id="airHint" role="status" aria-live="polite" hidden aria-hidden="true"><span class="ah-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4.5-4.5"/></svg></span><span id="airHintText">В полёте: газ — нос вверх, тормоз — нос вниз</span></div>
+<div id="airHint" role="status" aria-live="polite" hidden aria-hidden="true"><span class="ah-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4.5-4.5"/></svg></span><span id="airHintText">В полёте: газ — нос вверх, задний ход — нос вниз</span></div>
 
 <div class="pedals" id="pedals">
-  <button type="button" class="pedal brake" id="brakeBtn" aria-label="Тормоз"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 7 12l8 7"/><path d="M7 12h11"/></svg><span class="pedal-lbl">Тормоз</span></button>
+  <button type="button" class="pedal reverse" id="brakeBtn" aria-label="Задний ход"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a5 5 0 0 1 0 10h-3"/></svg><span class="pedal-lbl">Назад</span></button>
   <button type="button" class="pedal gas" id="gasBtn" aria-label="Газ"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 8 7-8 7"/><path d="M17 12H6"/></svg><span class="pedal-lbl">Газ</span></button>
 </div>
 
@@ -679,8 +688,8 @@
       </section>
     </div>
 
-    <div class="menu-hint keys-hint"><b>→</b> газ · <b>←</b> тормоз / задний ход · в полёте — наклон · <b>P</b> пауза · <b>R</b> заново</div>
-    <div class="menu-hint touch-hint">Газ и тормоз — педалями внизу; в полёте газ и тормоз наклоняют машину.</div>
+    <div class="menu-hint keys-hint"><b>→</b> газ · <b>←</b> задний ход · в полёте — наклон · <b>P</b> пауза · <b>R</b> заново</div>
+    <div class="menu-hint touch-hint">Левая половина экрана — задний ход, правая — газ; педали внизу подсказывают. В полёте они наклоняют машину: газ — нос вверх, задний ход — нос вниз.</div>
     <button type="button" class="btn primary" id="playBtn" data-autofocus>Поехали!</button>
     <section class="continue-card" id="continueCard" aria-label="Сохранённый заезд" hidden>
       <p class="continue-head"><b>Сохранённый заезд:</b> <span id="continueMeta"></span></p>
@@ -711,7 +720,7 @@
       <div class="stat"><span id="overSpeed">0</span><small>МАКС. КМ/Ч</small></div>
     </div>
     <p class="coins-line" id="overCoinsLine"><span id="overCoinsLabel">Монеты зачислены:</span> <b id="overCredited">+0</b> · в кошельке <b id="overWallet">0</b></p>
-    <p class="crash-tip" id="overTip">В полёте выравнивай машину газом и тормозом.</p>
+    <p class="crash-tip" id="overTip">В полёте выравнивай машину газом и задним ходом.</p>
     <div class="bestline">Рекорд карты: <b id="overBest">0</b> м</div>
     <div class="bestline sub">На этой машине: <b id="overComboBest">0</b> м</div>
     <div class="over-actions">
@@ -810,7 +819,7 @@
     upgEngine: '<path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/>',
     upgSusp: '<path d="M7 3h10M7 21h10"/><path d="M8 6c4 1.5 8 1.5 8 4s-8 2.5-8 4 8 1.5 8 4"/><path d="M12 3v3M12 18v3"/>',
     upgTires: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.3"/><path d="M12 3.5v5.2M12 15.3v5.2M3.5 12h5.2M15.3 12h5.2M6 6l3.7 3.7M14.3 14.3 18 18M18 6l-3.7 3.7M9.7 14.3 6 18"/>',
-    upgBrake: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/>',
+    upgBrake: '<path d="M9 14 4 9l5-5"/><path d="M4 9h9a6 6 0 0 1 0 12h-3"/>',
     plane: '<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4.5-4.5"/>'
   };
   function icon(name){
@@ -837,7 +846,8 @@
   const ENGINE_REACTION = 0.26;  // реактивный момент двигателя на кузов
   const WHEELIE_TORQUE = 8.5;    // рад/с² — управляемый вили под газом на земле
   const WHEELIE_MAX_ANGLE = 0.48; // рад (~27°) — предел наклона кузова к склону
-  const BRAKE_TORQUE  = 42000;
+  const REVERSE_SPEED = 170;          // px/s — предел скорости заднего хода
+  const REVERSE_TORQUE_FACTOR = 0.7;  // доля момента двигателя на задний ход
   const MU            = 1.18;    // базовый коэффициент сцепления
   const AIR_TORQUE    = 8.6;     // управление наклоном в полёте (рад/с²)
   const AIR_TIME_STEP = 1;       // секунд полёта до бонуса
@@ -987,7 +997,7 @@
     {
       id:'truck', name:'Тягач «Альпы»', icon:'carTruck', style:'truck',
       desc:'Тяжёлый · высокий момент · бак 100',
-      note:'Мощный мотор и крепкие тормоза. В воздухе разворачивается медленнее из-за веса.',
+      note:'Мощный мотор и сильный задний ход. В воздухе разворачивается медленнее из-за веса.',
       engine:1.30, mu:1.14, susp:0.94, brake:1.32, air:0.80, suspDamp:1.12,
       seatX:5, seatY:-14,
       colors:{top:'#6fa8cf', mid:'#3d78a3', low:'#1f4a68', stroke:'#16364c', accent:'#39404a'}
@@ -1002,8 +1012,8 @@
       costs:[100,420,1400,3600,7800], effect:l => '+' + Math.round(l*6) + '% хода' },
     { id:'tires', name:'Шины', icon:'upgTires', desc:'Сцепление с грунтом', short:'+4,5 % сцепления / ур.',
       costs:[90,380,1250,3200,7000], effect:l => '+' + Math.round(l*4.5) + '% сцепления' },
-    { id:'brake', name:'Тормоза', icon:'upgBrake', desc:'Короткий тормозной путь', short:'+9 % тормозов / ур.',
-      costs:[80,350,1150,3000,6500], effect:l => '+' + (l*9) + '% тормозов' }
+    { id:'brake', name:'Реверс', icon:'upgBrake', desc:'Тяга и скорость заднего хода', short:'+9 % реверса / ур.',
+      costs:[80,350,1150,3000,6500], effect:l => '+' + (l*9) + '% реверса' }
   ];
 
   /* ======================= сохранение и настройка ======================= */
@@ -1116,7 +1126,8 @@
       suspK:        SUSP_K*c.susp*suspMul,
       suspCComp:    SUSP_C_COMP*c.suspDamp*damp,
       suspCReb:     SUSP_C_REB*c.suspDamp*damp,
-      brakeTorque:  BRAKE_TORQUE*c.brake*(1 + 0.09*u.brake),
+      reverseTorque: ENGINE_TORQUE*REVERSE_TORQUE_FACTOR*c.brake*(1 + 0.09*u.brake),
+      reverseSpeed:  REVERSE_SPEED*(1 + 0.045*u.brake),
       airTorque:    AIR_TORQUE*c.air
     };
   }
@@ -1247,7 +1258,6 @@
     distance = 0;
     crashTimer = 0;
     stuckTimer = 0;
-    brakeHold = 0;
     shake = 0;
     checkpointTimer = 0;
     checkpointDirty = false;
@@ -1474,8 +1484,9 @@
   }
 
   /* ======================= ввод ======================= */
+  // input.brake — историческое имя поля для левой стороны/клавиши «назад»:
+  // это обратный момент двигателя (задний ход), отдельной фазы замедления нет.
   const input = { gas:false, brake:false };
-  let brakeHold = 0;   // сколько держат тормоз: после паузы включается задний ход
   const keys = Object.create(null);
 
   function setGas(v){ input.gas = v; $('gasBtn').classList.toggle('active', v); }
@@ -1596,6 +1607,40 @@
   }
   bindPedal($('gasBtn'), () => { if (state === 'menu') startGame(); if (state === 'play') setGas(true); }, () => setGas(false));
   bindPedal($('brakeBtn'), () => { if (state === 'play') setBrake(true); }, () => setBrake(false));
+
+  // Полноэкранные зоны удержания: левая половина — задний ход, правая — газ.
+  // Работают только в заезде, когда не открыт оверлей/аккаунт; мультитач
+  // различается по pointerId, поэтому газ и задний ход можно держать вместе.
+  function holdZoneActive(){
+    return state === 'play' && !accOpen && !visibleGameDialogId() &&
+      !document.body.classList.contains('modal-open');
+  }
+  function bindHoldZone(el, on, off){
+    let pointerId = null;
+    const reset = () => { pointerId = null; off(); };
+    const down = e => {
+      if (!holdZoneActive()) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (pointerId !== null) return;
+      e.preventDefault();
+      if (e.pointerId != null) pointerId = e.pointerId;
+      unlockAudio();
+      on();
+      if (el.setPointerCapture && e.pointerId != null){ try{ el.setPointerCapture(e.pointerId); }catch(_){} }
+    };
+    const up = e => {
+      if (e && e.pointerId != null && pointerId !== null && e.pointerId !== pointerId) return;
+      if (e) e.preventDefault();
+      reset();
+    };
+    pedalResetters.push(reset);
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  bindHoldZone($('gasZone'), () => setGas(true), () => setGas(false));
+  bindHoldZone($('reverseZone'), () => setBrake(true), () => setBrake(false));
 
   /* ======================= звук ======================= */
   const audio = {
@@ -1788,13 +1833,10 @@
 
   function physics(dt){
     const gas   = state === 'play' && input.gas   && fuel > 0;
-    const brake = state === 'play' && input.brake && fuel > 0;
+    const brake = state === 'play' && input.brake && fuel > 0; // «назад» = реверс
 
-    /* --- двигатель и тормоза: момент на колёса, реакция на кузов --- */
-    const rear = wheels[0];
-    if (state === 'play' && brake && !gas) brakeHold += dt; else brakeHold = 0;
+    /* --- двигатель и реверс: момент на колёса, реакция на кузов --- */
     if (state === 'play' && fuel > 0){
-      const reversing = brake && !gas && brakeHold > 0.45 && car.vx < 150 && rear.grounded;
       if (gas){
         // полный привод: 58 % назад, 42 % вперёд
         let Tsum = 0;
@@ -1811,21 +1853,25 @@
           }
         }
         car.av -= Tsum/CAR_INERTIA*dt*ENGINE_REACTION;    // реактивный момент двигателя
-      } else if (reversing){
-        // задний ход: регулятор скорости, чтобы не разгоняться назад
-        const T = clamp((-170 - car.vx)*70, -tune.engineTorque*0.7, tune.engineTorque*0.7);
-        rear.w += T/W_INERTIA*dt;
-        car.av -= T/CAR_INERTIA*dt*ENGINE_REACTION;
+      } else if (brake){
+        // Задний ход: единый обратный момент двигателя с ограничением скорости.
+        // На ходу вперёд он естественно замедляет машину и переводит в реверс.
+        const T = clamp((-tune.reverseSpeed - car.vx)*70, -tune.reverseTorque, tune.reverseTorque);
+        let Tsum = 0;
+        for (const w of wheels){
+          const share = w.isRear ? 0.58 : 0.42;
+          if (!w.grounded) continue;
+          const Tw = T*share;
+          w.w += Tw/W_INERTIA*dt;
+          Tsum += Tw;
+        }
+        car.av -= Tsum/CAR_INERTIA*dt*ENGINE_REACTION;
       } else {
         // торможение двигателем при отпущенном газе
         const dw = tune.engineTorque*0.03/W_INERTIA*dt;
         for (const w of wheels){
           if (w.grounded) w.w = Math.sign(w.w)*Math.max(0, Math.abs(w.w) - dw);
         }
-      }
-      if (brake && !reversing){
-        const dw = tune.brakeTorque/W_INERTIA*dt;
-        for (const w of wheels) w.w = Math.sign(w.w)*Math.max(0, Math.abs(w.w) - dw);
       }
     }
     // Управляемый вили: под газом на земле момент поднимает нос, слабеет со скоростью
@@ -1841,7 +1887,7 @@
         car.av *= Math.exp(-9*dt);
       }
     }
-    // Управление в полёте: газ задирает нос (отрицательный момент), тормоз опускает.
+    // Управление в полёте: газ задирает нос (отрицательный момент), задний ход опускает.
     // На низкой гравитации момент ослабляется пропорционально sqrt(gravity).
     if (state === 'play' && fuel > 0 && !wheels[0].grounded && !wheels[1].grounded){
       const alpha = tune.airTorque * Math.sqrt(activeMap.gravity || 1);
@@ -2018,7 +2064,7 @@
     if (hardLanding){
       doCrash('Жёсткое приземление', 'На жёстком приземлении встречай землю колёсами: выравнивай кузов в полёте.');
     } else if (rel > 0.8){
-      doCrash('Переворот', 'В полёте выравнивай машину: газ поднимает нос, тормоз опускает.');
+      doCrash('Переворот', 'В полёте выравнивай машину: газ поднимает нос, задний ход опускает.');
     } else {
       doCrash('Кузов задел землю', 'Не задирай нос на гребнях — отпускай газ чуть раньше.');
     }
@@ -3036,10 +3082,6 @@
     ctx.closePath();
   }
 
-  function brakeLightOn(){
-    return state === 'play' && input.brake && !input.gas;
-  }
-
   function bodyGradient(col){
     return cachedGrad('body_' + col.top, () => {
       const g = ctx.createLinearGradient(0, -46, 0, 16);
@@ -3107,19 +3149,12 @@
     ctx.lineWidth = 2.4;
     ctx.beginPath(); ctx.moveTo(3, -33); ctx.lineTo(5, -13); ctx.stroke();
 
-    // фара и стоп
+    // фара и задний фонарь
     ctx.beginPath(); ctx.arc(60, -4, 4.4, 0, Math.PI*2);
     ctx.fillStyle = '#fff2a8'; ctx.fill();
     ctx.strokeStyle = '#b98b1a'; ctx.lineWidth = 1.4; ctx.stroke();
-    const lit = brakeLightOn();
-    if (lit){
-      ctx.fillStyle = 'rgba(255,92,62,.22)';
-      ctx.beginPath(); ctx.arc(-61, -5, 13, 0, Math.PI*2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,120,82,.38)';
-      ctx.beginPath(); ctx.arc(-61, -5, 7.5, 0, Math.PI*2); ctx.fill();
-    }
     ctx.beginPath(); ctx.arc(-61, -5, 3.4, 0, Math.PI*2);
-    ctx.fillStyle = lit ? '#ffc2a8' : '#ff5b4a'; ctx.fill();
+    ctx.fillStyle = '#ff5b4a'; ctx.fill();
 
     // бампер
     ctx.fillStyle = col.accent;
@@ -3179,19 +3214,12 @@
     ctx.lineWidth = 2.2; ctx.strokeStyle = col.stroke; ctx.stroke();
     ctx.beginPath(); ctx.moveTo(3, -33); ctx.lineTo(5, -13); ctx.stroke();
 
-    // фара, стоп, бампер
+    // фара, задний фонарь, бампер
     ctx.beginPath(); ctx.arc(60, -4, 4.6, 0, Math.PI*2);
     ctx.fillStyle = '#fff2a8'; ctx.fill();
     ctx.strokeStyle = '#b98b1a'; ctx.lineWidth = 1.4; ctx.stroke();
-    const lit = brakeLightOn();
-    if (lit){
-      ctx.fillStyle = 'rgba(255,92,62,.22)';
-      ctx.beginPath(); ctx.arc(-64, -33, 13, 0, Math.PI*2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,120,82,.38)';
-      ctx.beginPath(); ctx.arc(-64, -33, 7.5, 0, Math.PI*2); ctx.fill();
-    }
     ctx.beginPath(); ctx.arc(-64, -33, 3.2, 0, Math.PI*2);
-    ctx.fillStyle = lit ? '#ffc2a8' : '#ff5b4a'; ctx.fill();
+    ctx.fillStyle = '#ff5b4a'; ctx.fill();
     ctx.fillStyle = col.accent;
     ctx.fillRect(58, 4, 13, 7);
     ctx.fillRect(-70, 4, 10, 7);
@@ -3261,18 +3289,11 @@
     ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('7', 40, 2.5);
 
-    // фара/стоп/бампер
+    // фара/задний фонарь/бампер
     ctx.beginPath(); ctx.arc(61, -4, 4, 0, Math.PI*2);
     ctx.fillStyle = '#fff2a8'; ctx.fill();
-    const lit = brakeLightOn();
-    if (lit){
-      ctx.fillStyle = 'rgba(255,92,62,.22)';
-      ctx.beginPath(); ctx.arc(-61, -4, 13, 0, Math.PI*2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,120,82,.38)';
-      ctx.beginPath(); ctx.arc(-61, -4, 7.5, 0, Math.PI*2); ctx.fill();
-    }
     ctx.beginPath(); ctx.arc(-61, -4, 3.2, 0, Math.PI*2);
-    ctx.fillStyle = lit ? '#ffc2a8' : '#ff5b4a'; ctx.fill();
+    ctx.fillStyle = '#ff5b4a'; ctx.fill();
     ctx.fillStyle = col.accent;
     ctx.fillRect(60, 5, 10, 6);
     ctx.fillRect(-67, 5, 9, 6);
@@ -4105,7 +4126,7 @@
     if (down !== hudCache.down){ ui.airHint.classList.toggle('down', down); hudCache.down = down; }
     if (airborne){
       const text = input.gas ? 'Нос вверх · газ'
-        : (input.brake ? 'Нос вниз · тормоз' : 'В полёте: газ — нос вверх, тормоз — нос вниз');
+        : (input.brake ? 'Нос вниз · задний ход' : 'В полёте: газ — нос вверх, задний ход — нос вниз');
       if (text !== hudCache.airText){ ui.airHintText.textContent = text; hudCache.airText = text; }
     }
   }
@@ -4221,7 +4242,7 @@
       ['Мощность',  tune.engineTorque/39000*100],
       ['Сцепление', tune.mu/1.55*100],
       ['Подвеска',  tune.suspK/235*100],
-      ['Тормоза',   tune.brakeTorque/68000*100]
+      ['Реверс',    tune.reverseTorque/36000*100]
     ];
   }
 
@@ -4640,6 +4661,7 @@
     }
     const anyGameDialog = !!(visibleGameDialogId());
     setGameLayerInert(anyGameDialog || accOpen);
+    document.body.classList.toggle('modal-open', anyGameDialog || accOpen);
 
     const next = visibleGameDialogId();
     if (next !== activeDialogId){
@@ -4682,6 +4704,7 @@
     document.body.classList.toggle('menu-open', state === 'menu');
     document.body.classList.toggle('over-open', state === 'over');
     document.body.classList.toggle('pause-open', state === 'pause');
+    document.body.classList.toggle('playing', state === 'play');
     syncOverlayA11y();
   }
 
@@ -4976,6 +4999,7 @@
     stepN(n){ for (let i=0;i<n;i++) physics(FD); },
     gas(v){ input.gas = v; },
     brake(v){ input.brake = v; },
+    reverse(v){ input.brake = v; },
     update(dt){ updateGame(dt); updateDriver(dt); updateTracks(dt); updateParticles(dt); updateCamera(dt); updateHud(0, true); },
     draw(){ draw(); },
     selectMap, selectCar, buyUpgrade, getUpgrades, resetProgress,

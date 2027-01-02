@@ -165,9 +165,12 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertLessEqual(gas, 5.0)
         self.assertGreaterEqual(idle, 2.5)
         self.assertLessEqual(idle, 3.5)
-        # Визуальные детали: спрайт колеса, стоп-сигналы и разметка дистанции.
-        for marker in ("wheelSprite", "brakeLightOn", "drawDistanceMarkers"):
+        # Визуальные детали: спрайт колеса и разметка дистанции.
+        # Отдельного тормоза и завязанных на него стоп-сигналов нет.
+        for marker in ("wheelSprite", "drawDistanceMarkers"):
             self.assertIn(marker, self.html, marker)
+        self.assertNotIn("brakeLightOn", self.html)
+        self.assertNotIn("BRAKE_TORQUE", self.html)
         self.assertNotIn("в воздуха", self.html)
 
     def _const_number(self, name: str, seen: set[str] | None = None) -> float:
@@ -1453,7 +1456,7 @@ class HillClimbContractTests(unittest.TestCase):
             "short:'+8 % момента / ур.'",
             "short:'+6 % хода / ур.'",
             "short:'+4,5 % сцепления / ур.'",
-            "short:'+9 % тормозов / ур.'",
+            "short:'+9 % реверса / ур.'",
             "upg-effect",
             "Сейчас: ",
             "Следующий уровень: ",
@@ -1659,10 +1662,12 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("WHEELIE_MAX_ANGLE", block)
         self.assertIn("terrainSlope", block)
         self.assertRegex(block, r"car\.av\s*-=\s*wheelie[^;]*\*dt")
-        # Реактивный момент и разгон/торможение на месте.
+        # Реактивный момент и разгон/реверс на месте.
         self.assertIn("ENGINE_REACTION", block)
-        self.assertIn("brakeHold", block)
-        self.assertIn("reversing", block)
+        self.assertNotIn("brakeHold", block)
+        self.assertNotIn("reversing", block)
+        self.assertIn("tune.reverseTorque", block)
+        self.assertIn("tune.reverseSpeed", block)
         text = self.readme.lower()
         self.assertIn("вили", text)
         self.assertRegex(text, r"0[,.]40|0[,.]55|0[,.]4|0[,.]5")
@@ -1825,6 +1830,171 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("50", text)
         self.assertIn("отлож", text)
         self.assertIn("reviveused", text)
+
+    def test_reverse_replaces_brake_phase_in_physics(self) -> None:
+        # Отдельной тормозной фазы и тормозного импульса нет: только реверс.
+        self.assertNotIn("brakeHold", self.html)
+        self.assertNotIn("BRAKE_TORQUE", self.html)
+        self.assertNotIn("brakeTorque", self.html)
+        self.assertNotIn("brakeLightOn", self.html)
+        start = self.html.index("function physics(dt)")
+        end = self.html.index("/* ======================= столкновения", start)
+        block = self.html[start:end]
+        # Обратный момент двигателя с ограничением скорости заднего хода.
+        self.assertRegex(
+            block,
+            r"clamp\(\(-tune\.reverseSpeed - car\.vx\)\*70,\s*-tune\.reverseTorque,\s*tune\.reverseTorque\)",
+        )
+        self.assertIn("tune.reverseTorque", block)
+        self.assertRegex(block, r"const\s+(?:brake|rev|reverse)\s*=\s*state === 'play' && input\.brake && fuel > 0;")
+        # Реверс передаёт момент на оба моста (полный привод) и даёт реакцию кузову.
+        self.assertIn("ENGINE_REACTION", block)
+        self.assertRegex(block, r"w\.isRear\s*\?\s*0\.58\s*:\s*0\.42")
+        # В воздухе левая сторона (input.brake) опускает нос, правая — поднимает.
+        self.assertRegex(block, r"if \(gas && !brake\) car\.av -= alpha\*dt;\s*else if \(brake && !gas\) car\.av \+= alpha\*dt;")
+        # Старое совместимое имя brake сохранено в отладке, но семантика — задний ход.
+        self.assertIn("brake(v){ input.brake = v; }", self.html)
+        self.assertIn("reverse(v){ input.brake = v; }", self.html)
+
+    def test_air_reverse_nose_down_and_texts_have_no_brake_word(self) -> None:
+        air_start = self.html.index("function getAirState()")
+        air_end = self.html.index("function physics(dt)", air_start)
+        air_state = self.html[air_start:air_end]
+        self.assertRegex(air_state, r"input\.brake && !input\.gas \? airAlpha : 0")
+        self.assertRegex(
+            air_state,
+            r"dir:\s*torque < 0 \? 'up' : \(torque > 0 \? 'down' : 'none'\)",
+        )
+        self.assertIn(
+            "В полёте: газ — нос вверх, задний ход — нос вниз", self.html
+        )
+        self.assertIn("Нос вниз · задний ход", self.html)
+        self.assertIn("Нос вверх · газ", self.html)
+        self.assertIn("В полёте выравнивай машину газом и задним ходом.", self.html)
+        self.assertIn("газ поднимает нос, задний ход опускает", self.html)
+        combined = (self.html + "\n" + self.readme).lower()
+        self.assertNotIn("тормоз", combined)
+        self.assertNotIn("brake_light", combined)
+
+    def test_reverse_upgrade_keeps_save_key_and_old_levels(self) -> None:
+        # Ветка переименована в «Реверс», но внутренний ключ brake сохранён.
+        self.assertRegex(
+            self.html,
+            r"\{\s*id:'brake',\s*name:'Реверс',\s*icon:'upgBrake',\s*"
+            r"desc:'[^']*заднего хода[^']*',\s*short:'\+9 % реверса / ур\.'",
+        )
+        self.assertIn("effect:l => '+' + (l*9) + '% реверса'", self.html)
+        self.assertIn("hcr_upgrades", self.html)
+        self.assertIn("readJSON('hcr_upgrades', {})", self.html)
+        self.assertIn("safeSet('hcr_upgrades', JSON.stringify(SAVE.upgrades))", self.html)
+        self.assertIn("for (const b of UPGRADE_BRANCHES) out[b.id] = saneLevel(u[b.id]);", self.html)
+        # Прокачка реверса усиливает и тягу, и предельную скорость заднего хода.
+        self.assertRegex(
+            self.html,
+            r"reverseTorque:\s*ENGINE_TORQUE\s*\*\s*REVERSE_TORQUE_FACTOR\s*\*\s*c\.brake\s*\*\s*\(1 \+ 0\.09\*u\.brake\)",
+        )
+        self.assertRegex(
+            self.html,
+            r"reverseSpeed:\s*REVERSE_SPEED\s*\*\s*\(1 \+ 0\.045\*u\.brake\)",
+        )
+        self.assertNotIn("name:'Тормоза'", self.html)
+        self.assertNotIn("% тормозов", self.html)
+        # Иконка улучшения — инлайн-SVG со стрелкой назад, без emoji.
+        icon = re.search(r"upgBrake:\s*'([^']+)'", self.html)
+        self.assertIsNotNone(icon)
+        self.assertIn("<path", icon.group(1))
+        self.assertIn("upgBrake", self.html)
+
+    def test_pedals_reverse_and_gas_labels_and_hints(self) -> None:
+        brake_tag = re.search(r'<button[^>]*id="brakeBtn"[^>]*>', self.html)
+        gas_tag = re.search(r'<button[^>]*id="gasBtn"[^>]*>', self.html)
+        self.assertIsNotNone(brake_tag)
+        self.assertIsNotNone(gas_tag)
+        self.assertIn('aria-label="Задний ход"', brake_tag.group(0))
+        self.assertIn('aria-label="Газ"', gas_tag.group(0))
+        self.assertRegex(self.html, r'id="brakeBtn"[^>]*>.*?<span class="pedal-lbl">Назад</span>')
+        self.assertRegex(self.html, r'id="gasBtn"[^>]*>.*?<span class="pedal-lbl">Газ</span>')
+        self.assertIn("←</b> задний ход", self.html)
+        self.assertNotIn("тормоз", self.html.lower())
+        # Карточка машины и характеристики больше не упоминают тормоза.
+        self.assertIn("['Реверс'", self.html)
+        self.assertIn("Мощный мотор и сильный задний ход", self.html)
+
+    def test_half_screen_hold_zones_multitouch_and_overlay_gating(self) -> None:
+        # Левая половина — задний ход, правая — газ; зоны на всю высоту экрана.
+        self.assertRegex(
+            self.html,
+            r'<div class="hold-zone reverse" id="reverseZone" aria-hidden="true"></div>',
+        )
+        self.assertRegex(
+            self.html,
+            r'<div class="hold-zone gas" id="gasZone" aria-hidden="true"></div>',
+        )
+        zone_css = re.search(r"\.hold-zone\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(zone_css)
+        body = zone_css.group(1)
+        for marker in ("position:fixed", "top:0", "bottom:0", "width:50%", "pointer-events:none", "touch-action:none"):
+            self.assertIn(marker, body)
+        z_zone = re.search(r"z-index:(\d+)", body)
+        self.assertIsNotNone(z_zone)
+        actions = re.search(r"\.hud-actions\s*\{([^}]*)\}", self.html)
+        pedals = re.search(r"\.pedals\s*\{([^}]*)\}", self.html)
+        self.assertIsNotNone(actions)
+        self.assertIsNotNone(pedals)
+        z_actions = re.search(r"z-index:(\d+)", actions.group(1))
+        z_pedals = re.search(r"z-index:(\d+)", pedals.group(1))
+        self.assertIsNotNone(z_actions)
+        self.assertIsNotNone(z_pedals)
+        self.assertGreater(int(z_actions.group(1)), int(z_zone.group(1)))
+        self.assertGreater(int(z_pedals.group(1)), int(z_zone.group(1)))
+        # Зоны включаются только в заезде и гаснут под оверлеем/аккаунтом.
+        self.assertRegex(
+            self.html,
+            r"body\.playing:not\(\.modal-open\)\s+\.hold-zone\s*\{[^}]*pointer-events:auto",
+        )
+        self.assertIn("document.body.classList.toggle('playing', state === 'play')", self.html)
+        self.assertIn("document.body.classList.toggle('modal-open', anyGameDialog || accOpen)", self.html)
+        start = self.html.index("function holdZoneActive()")
+        end = self.html.index("bindHoldZone($('gasZone')", start)
+        block = self.html[start:end]
+        self.assertIn("state === 'play' && !accOpen && !visibleGameDialogId()", block)
+        self.assertIn("modal-open", block)
+        for marker in (
+            "pointerId",
+            "if (pointerId !== null) return;",
+            "e.pointerId !== pointerId",
+            "pedalResetters.push(reset)",
+            "'pointerdown'",
+            "'pointerup'",
+            "'pointercancel'",
+        ):
+            self.assertIn(marker, block, marker)
+        self.assertIn(
+            "bindHoldZone($('gasZone'), () => setGas(true), () => setGas(false));",
+            self.html,
+        )
+        self.assertIn(
+            "bindHoldZone($('reverseZone'), () => setBrake(true), () => setBrake(false));",
+            self.html,
+        )
+        # Общий сброс по blur/visibilitychange очищает и зоны, и педали.
+        self.assertIn("for (const reset of pedalResetters) reset();", self.html)
+        self.assertIn("window.addEventListener('blur', resetInputs)", self.html)
+        vis_start = self.html.index("document.addEventListener('visibilitychange'")
+        vis_end = self.html.index("\n  });", vis_start) + 6
+        self.assertIn("resetInputs()", self.html[vis_start:vis_end])
+
+    def test_readme_documents_reverse_and_keeps_compatibility(self) -> None:
+        text = self.readme.lower()
+        self.assertNotIn("тормоз", text)
+        self.assertIn("задний ход", text)
+        self.assertIn("реверс", text)
+        self.assertIn("+9 % реверса", text)
+        self.assertIn("реверса — 80 / 350 / 1 150 / 3 000 / 6 500", text)
+        self.assertRegex(text, r"← / a / ↓ / s")
+        self.assertIn("hcr_upgrades", text)
+        self.assertIn("hcr_*", text)
+        self.assertIn("gamesaccount", text)
 
 
 if __name__ == "__main__":
