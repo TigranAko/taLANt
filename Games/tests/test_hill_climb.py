@@ -1714,6 +1714,118 @@ class HillClimbContractTests(unittest.TestCase):
         text = self.readme.lower()
         self.assertIn("0,64", text)
 
+    def test_second_chance_button_is_original_free_and_accessible(self) -> None:
+        over_start = self.html.index('<div class="overlay" id="over"')
+        over_end = self.html.index('<div class="overlay" id="paused"', over_start)
+        over_block = self.html[over_start:over_end]
+        self.assertIn('id="reviveBtn"', over_block)
+        self.assertIn("Вторая попытка", over_block)
+        revive_tag = re.search(r'<button[^>]*id="reviveBtn"[^>]*>', self.html)
+        self.assertIsNotNone(revive_tag)
+        self.assertIn("hidden", revive_tag.group(0))
+        self.assertIn("revive", revive_tag.group(0))
+        # Кнопка стоит в блоке действий экрана аварии рядом с «Ещё раз».
+        actions = re.search(r'<div class="over-actions">(.*?)</div>', over_block, re.S)
+        self.assertIsNotNone(actions)
+        self.assertIn('id="againBtn"', actions.group(1))
+        self.assertIn('id="reviveBtn"', actions.group(1))
+        self.assertIn('id="overActionBtn"', actions.group(1))
+        self.assertIn('id="againBtn"', over_block)
+        self.assertIn("data-autofocus", re.search(r'<button[^>]*id="againBtn"[^>]*>', self.html).group(0))
+        # Заметная крупная кнопка, цель не меньше 44 px.
+        css = self._css_block(self.html, ".btn.revive{")
+        self.assertRegex(css, r"min-height:(4[4-9]|[5-9]\d)px")
+        self.assertIn("background:", css)
+        # Никаких рекламных крестиков, таймеров и чужих текстов HCR.
+        combined = (self.html + "\n" + self.readme)
+        self.assertNotIn("SECOND CHANCE", combined.upper())
+        self.assertNotIn("second chance", combined.lower())
+        self.assertNotIn("hill climb racing", combined.lower())
+        text = self.readme.lower()
+        self.assertIn("вторая попытка", text)
+        self.assertIn("бесплатн", text)
+        self.assertIn("один раз", text)
+
+    def test_second_chance_availability_revive_checkpoint_and_deferred_bank(self) -> None:
+        fuel_const = self._const_number("REVIVE_FUEL")
+        self.assertGreater(fuel_const, 0)
+        self.assertLessEqual(fuel_const, 100)
+        self.assertIn("let reviveUsed = false;", self.html)
+        can = re.search(r"function canUseRevive\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(can)
+        body = can.group(1)
+        self.assertIn("!reviveUsed", body)
+        self.assertIn("distance >= 50", body)
+        self.assertIn("fuel <= 0", body)
+        # reviveUsed сбрасывается новым заездом и восстанавливается из чекпоинта.
+        reset_start = self.html.index("function resetWorld(cp)")
+        reset_end = self.html.index("/* ======================= генерация монет", reset_start)
+        reset_block = self.html[reset_start:reset_end]
+        self.assertIn("reviveUsed = false;", reset_block)
+        self.assertIn("reviveUsed = !!cp.reviveUsed;", reset_block)
+        clean = re.search(r"function cleanCheckpoint\(raw\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(clean)
+        self.assertIn("reviveUsed: !!raw.reviveUsed", clean.group(1))
+        save = re.search(r"function saveCheckpoint\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(save)
+        self.assertIn("reviveUsed: !!reviveUsed", save.group(1))
+        # При доступной второй попытке авария не банкует монеты; при недоступной — банкует.
+        crash = re.search(r"function doCrash\(reason, tip\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(crash)
+        crash_body = crash.group(1)
+        self.assertIn("canUseRevive()", crash_body)
+        self.assertRegex(crash_body, r"if \(!canRevive\)\{\s*bankRunCoins\(\);")
+        self.assertRegex(crash_body, r"else \{\s*saveCheckpoint\(\);")
+        bank = re.search(r"function bankRunCoins\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(bank)
+        self.assertIn("if (runBanked) return;", bank.group(1))
+        # Вторая попытка продолжает тот же заезд, не банкуя coinsRun.
+        revive = re.search(r"function reviveRun\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(revive)
+        rb = revive.group(1)
+        self.assertIn("reviveUsed = true;", rb)
+        self.assertIn("fuel = Math.max(fuel, REVIVE_FUEL);", rb)
+        self.assertIn("findReviveX(car.x)", rb)
+        self.assertIn("saveCheckpoint()", rb)
+        self.assertIn("state = 'play';", rb)
+        self.assertIn("syncHudActions()", rb)
+        self.assertNotIn("bankRunCoins", rb)
+        self.assertNotIn("resetWorld", rb)
+        self.assertIn("function findReviveX(", self.html)
+        # Кнопка показывается только когда доступна; строка монет зависит от банка.
+        show_over = re.search(r"function showOver\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(show_over)
+        sb = show_over.group(1)
+        self.assertIn("reviveBtn", sb)
+        self.assertIn("hidden", sb)
+        self.assertIn("crashCanRevive", sb)
+        self.assertIn("overCoinsLabel", sb)
+        self.assertIn("runBanked ? 'Монеты зачислены:' : 'Монеты за заезд:'", sb)
+        # Уход с экрана аварии/новый заезд банкует отложенные монеты.
+        self.assertIn("$('overActionBtn').addEventListener", self.html)
+        self.assertIn("$('reviveBtn').addEventListener('click'", self.html)
+        exit_over = re.search(r"\$\('exitOver'\)\.addEventListener\('click'.*?\);", self.html, re.S)
+        self.assertIsNotNone(exit_over)
+        self.assertIn("bankRunCoins()", exit_over.group(0))
+        start = re.search(r"function startGame\(\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(start)
+        self.assertIn("bankRunCoins()", start.group(1))
+        menu = re.search(r"function goMenu\(([^)]*)\)\{(.*?)\n  \}", self.html, re.S)
+        self.assertIsNotNone(menu)
+        self.assertIn("bankRunCoins()", menu.group(2))
+        # Отладка/браузерные сценарии.
+        for marker in (
+            "get reviveUsed()",
+            "get canRevive()",
+            "revive: reviveRun",
+            "findReviveX",
+        ):
+            self.assertIn(marker, self.html, marker)
+        text = self.readme.lower()
+        self.assertIn("50", text)
+        self.assertIn("отлож", text)
+        self.assertIn("reviveused", text)
+
 
 if __name__ == "__main__":
     unittest.main()

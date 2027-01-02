@@ -191,6 +191,10 @@
     box-shadow:0 10px 24px rgba(255,150,30,.35),inset 0 1px 0 rgba(255,255,255,.6)}
   .btn.primary:hover{filter:brightness(1.06)}
   .btn.primary:active{transform:translateY(2px) scale(.99)}
+  .btn.revive{margin-top:9px;min-height:48px;color:#062a16;background:linear-gradient(180deg,#c6f7a8,#4ad070);
+    box-shadow:0 10px 24px rgba(70,200,110,.32),inset 0 1px 0 rgba(255,255,255,.6)}
+  .btn.revive:hover{filter:brightness(1.06)}
+  .btn.revive:active{transform:translateY(2px) scale(.99)}
   .btn.ghost{margin-top:9px;background:rgba(255,255,255,.06);color:#d7e3f5;
     border:1px solid rgba(255,255,255,.12);font-size:var(--fs-btn);padding:11px 16px}
   .btn.ghost:hover{background:rgba(255,255,255,.1)}
@@ -570,6 +574,7 @@
     #over .over-actions{flex-direction:row;gap:8px;margin-top:6px}
     #over .over-actions .btn{flex:1;margin-top:0;padding:8px 10px;font-size:var(--fs-btn);min-height:44px}
     #over #againBtn{order:2;flex:1.15}
+    #over #reviveBtn{order:3;flex:1.35;margin-top:0}
     #over #overActionBtn{order:1}
     #over .portal-link.over-portal{margin-top:4px;padding:4px 10px;font-size:var(--fs-caption)}
     #paused .card{max-width:420px!important;
@@ -705,12 +710,13 @@
       <div class="stat"><span id="overAir">0 с</span><small>В ВОЗДУХЕ</small></div>
       <div class="stat"><span id="overSpeed">0</span><small>МАКС. КМ/Ч</small></div>
     </div>
-    <p class="coins-line" id="overCoinsLine">Монеты зачислены: <b id="overCredited">+0</b> · в кошельке <b id="overWallet">0</b></p>
+    <p class="coins-line" id="overCoinsLine"><span id="overCoinsLabel">Монеты зачислены:</span> <b id="overCredited">+0</b> · в кошельке <b id="overWallet">0</b></p>
     <p class="crash-tip" id="overTip">В полёте выравнивай машину газом и тормозом.</p>
     <div class="bestline">Рекорд карты: <b id="overBest">0</b> м</div>
     <div class="bestline sub">На этой машине: <b id="overComboBest">0</b> м</div>
     <div class="over-actions">
       <button type="button" class="btn primary" id="againBtn" data-autofocus>Ещё раз</button>
+      <button type="button" class="btn revive" id="reviveBtn" hidden>Вторая попытка</button>
       <button type="button" class="btn ghost" id="overActionBtn">В гараж</button>
     </div>
     <a class="portal-link over-portal" id="exitOver" href="/" aria-label="Выйти на главную страницу игр">← На портал</a>
@@ -852,6 +858,7 @@
   const CAN_GAP_EXTRA = 1600;
   const CAN_FIRST_X = 4400;
   const CAN_REFILL = 100;
+  const REVIVE_FUEL = 35;        // % бака после бесплатной второй попытки
 
   const START_X = 240;
   const FLAT_END = 720;
@@ -1165,6 +1172,8 @@
   let totalCoins = Math.floor(+(safeGet('hcr_coins') || 0));
   if (!isFinite(totalCoins) || totalCoins < 0) totalCoins = 0;
   let runBanked = false;
+  let reviveUsed = false;
+  let crashCanRevive = false;
   let crashReason = '';
   let crashTip = '';
   let crashNewRecord = false;
@@ -1233,6 +1242,8 @@
     fuel = 100;
     coinsRun = 0;
     runBanked = false;
+    reviveUsed = false;
+    crashCanRevive = false;
     distance = 0;
     crashTimer = 0;
     stuckTimer = 0;
@@ -1282,6 +1293,7 @@
       fuel = clamp(+cp.fuel || 0, 0, 100);
       coinsRun = Math.max(0, Math.floor(+cp.coinsRun || 0));
       distance = Math.max(0, +cp.distance || 0);
+      reviveUsed = !!cp.reviveUsed;
       flipsPaidRun = clamp(Math.floor(+cp.flipsPaidRun || 0), 0, AIR_FLIP_LIMIT_RUN);
       spawnIndex = Math.max(0, Math.floor(+cp.spawnIndex || 0));
       startX = START_X + distance*PX_PER_M;
@@ -2041,15 +2053,27 @@
     const dm = Math.floor(distance);
     const prevBest = mapBest(activeMap.id);
     const credited = Math.max(0, Math.floor(coinsRun));
+    const canRevive = canUseRevive();
+    crashCanRevive = canRevive;
     updateBestsForDistance(dm);
     saveBests();
     bestsDirty = false;
-    bankRunCoins();
+    // Если доступна вторая попытка, банк откладывается до ухода с экрана аварии
+    // или нового заезда, чтобы revive не зачислил и не потерял монеты дважды.
+    if (!canRevive){
+      bankRunCoins();
+    } else {
+      saveCheckpoint();
+    }
     crashNewRecord = dm > prevBest && dm > 0;
     crashRecordDelta = Math.max(0, dm - prevBest);
     crashCredited = credited;
     crashWallet = totalCoins;
     showOver();
+  }
+
+  function canUseRevive(){
+    return !reviveUsed && (distance >= 50 || fuel <= 0);
   }
 
   function clearStoredCheckpoint(){
@@ -2084,6 +2108,7 @@
       distance: Math.max(0, d),
       fuel: clamp(f, 0, 100),
       coinsRun: Math.max(0, Math.floor(+raw.coinsRun || 0)),
+      reviveUsed: !!raw.reviveUsed,
       flipsPaidRun: clamp(Math.floor(+raw.flipsPaidRun || 0), 0, AIR_FLIP_LIMIT_RUN),
       seed,
       rng: (Number(raw.rng) >>> 0) || seed,
@@ -2104,10 +2129,10 @@
     return cp;
   }
   function saveCheckpoint(){
-    if (state !== 'play' && state !== 'pause') return false;
+    if (state !== 'play' && state !== 'pause' && state !== 'over') return false;
     if (runBanked) return false;
     const dist = Math.max(distance, computeDistance());
-    if (dist < 1.5 && coinsRun <= 0){ clearStoredCheckpoint(); return false; }
+    if (dist < 1.5 && coinsRun <= 0 && !reviveUsed){ clearStoredCheckpoint(); return false; }
     distance = dist;
     updateBestsForDistance(Math.floor(dist));
     if (bestsDirty){ saveBests(); bestsDirty = false; }
@@ -2119,6 +2144,7 @@
       distance: dist,
       fuel: clamp(fuel, 0, 100),
       coinsRun: Math.max(0, Math.floor(coinsRun)),
+      reviveUsed: !!reviveUsed,
       flipsPaidRun: flipsPaidRun,
       seed: runSeed >>> 0,
       rng: rngState >>> 0,
@@ -2142,6 +2168,64 @@
       persistCoins();
     }
     clearStoredCheckpoint();
+  }
+
+  /* ---- вторая попытка: безопасная постановка на трассу рядом с местом аварии ---- */
+  function safeReviveSpot(cx){
+    const a = Math.atan(terrainSlope(cx));
+    if (Math.abs(a) > 0.55) return false;
+    const c = Math.cos(a), s = Math.sin(a);
+    const baseY = terrainY(cx) - (WHEEL_R + tune.suspL - 6)*c - 2;
+    for (const p of BODY_POINTS){
+      const px = cx + c*p.lx - s*p.ly;
+      const py = baseY + s*p.lx + c*p.ly;
+      if (py - terrainY(px) > 0) return false;
+    }
+    return true;
+  }
+  function findReviveX(x){
+    const minX = START_X + 120;
+    const baseX = Math.max(minX, x);
+    const offsets = [0, -40, 40, -80, 80, -120, 120, -180, 180, -240, 240];
+    for (const d of offsets){
+      const cx = Math.max(minX, baseX + d);
+      if (safeReviveSpot(cx)) return cx;
+    }
+    return baseX;
+  }
+  function reviveRun(){
+    if (state !== 'over' || !canUseRevive()) return false;
+    reviveUsed = true;
+    crashCanRevive = false;
+    if (overTimer){ clearTimeout(overTimer); overTimer = null; }
+    // Если бак пуст, доливаем немного топлива, чтобы продолжить тот же заезд.
+    if (fuel <= 0) fuel = Math.max(fuel, REVIVE_FUEL);
+    const x = findReviveX(car.x);
+    const a = Math.atan(terrainSlope(x));
+    const c = Math.cos(a), s = Math.sin(a);
+    car.x = x;
+    car.a = a;
+    car.y = terrainY(x) - (WHEEL_R + tune.suspL - 6)*c - 2;
+    car.vx = 0; car.vy = 0; car.av = 0;
+    for (const w of wheels){
+      w.x = car.x + c*w.lx - s*w.ly - s*tune.suspL;
+      w.y = car.y + s*w.lx + c*w.ly + c*tune.suspL;
+      w.vx = 0; w.vy = 0; w.w = 0; w.spin = 0; w.slip = 0; w.grounded = false; w.trackX = 0;
+    }
+    shake = 0; stuckTimer = 0; wasAir = false;
+    airEpisode = 0; airSpinAngle = 0; airFlipsPaid = 0; airNextPay = AIR_TIME_STEP;
+    landingAt = -10;
+    driver.head.tilt = 0; driver.head.tiltV = 0;
+    $('reviveBtn').hidden = true;
+    $('over').classList.remove('show');
+    state = 'play';
+    syncHudActions();
+    setGas(false); setBrake(false);
+    checkpointDirty = true;
+    saveCheckpoint();
+    syncBestLabels();
+    updateHud(0, true);
+    return true;
   }
 
   /* ======================= служебное ======================= */
@@ -4682,6 +4766,14 @@
     if (crashNewRecord && $('overRecordDelta')) $('overRecordDelta').textContent = '+' + formatCoins(crashRecordDelta) + ' м';
     if ($('overCredited')) $('overCredited').textContent = '+' + formatCoins(crashCredited);
     if ($('overWallet')) $('overWallet').textContent = formatCoins(crashWallet);
+    const coinsLabel = $('overCoinsLabel');
+    if (coinsLabel) coinsLabel.textContent = runBanked ? 'Монеты зачислены:' : 'Монеты за заезд:';
+    const reviveBtn = $('reviveBtn');
+    if (reviveBtn){
+      const showRevive = crashCanRevive && !reviveUsed && canUseRevive();
+      reviveBtn.hidden = !showRevive;
+      reviveBtn.disabled = !showRevive;
+    }
     const action = $('overActionBtn');
     if (action){
       const up = cheapestUpgrade();
@@ -4737,10 +4829,12 @@
   $('continueBtn').addEventListener('click', continueRun);
   $('continueNewBtn').addEventListener('click', continueNewRun);
   $('againBtn').addEventListener('click', startGame);
+  $('reviveBtn').addEventListener('click', () => { reviveRun(); });
   $('overActionBtn').addEventListener('click', () => {
     const toUpgrade = $('overActionBtn').dataset.action === 'upgrade';
     goMenu(toUpgrade ? 'Upgrade' : lastMenuPanel);
   });
+  $('exitOver').addEventListener('click', () => { if (state === 'over') bankRunCoins(); });
   $('resumeBtn').addEventListener('click', resumeGame);
   $('restartBtn').addEventListener('click', startGame);
   $('quitBtn').addEventListener('click', () => goMenu());
@@ -4844,6 +4938,8 @@
     get carId(){ return activeCar.id; },
     get tune(){ return tune; },
     get runBanked(){ return runBanked; },
+    get reviveUsed(){ return reviveUsed; },
+    get canRevive(){ return state === 'over' && canUseRevive(); },
     get distanceBest(){ return distanceBest; },
     get bests(){ return { map:Object.assign({}, bestByMap), combo:Object.assign({}, bestByCombo) }; },
     get airborne(){ return state === 'play' && !wheels[0].grounded && !wheels[1].grounded; },
@@ -4861,6 +4957,8 @@
     get crashTip(){ return crashTip; },
     start: startGame,
     crash(reason, tip){ doCrash(reason, tip); },
+    revive: reviveRun,
+    findReviveX,
     continueRun,
     saveCheckpoint,
     pause: pauseGame,
