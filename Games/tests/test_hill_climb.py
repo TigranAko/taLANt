@@ -771,64 +771,158 @@ class HillClimbContractTests(unittest.TestCase):
         self.assertIn("min-width:0", values.group(1))
         self.assertIn("overflow:hidden", values.group(1))
 
-    def test_body_contact_points_and_honest_crash_reasons(self) -> None:
-        points = re.findall(
-            r"\{\s*lx:\s*(-?\d+)\s*,\s*ly:\s*(-?\d+)\s*,\s*kind:\s*'(head|roof|bumper)'\s*\}",
+    def test_frame_and_head_points_split_with_physical_frame_contact(self) -> None:
+        # Каркас и голова разделены: каркас сталкивается с рельефом физически,
+        # а голова — отдельная точка с собственным порогом аварии.
+        self.assertIn("const FRAME_POINTS", self.html)
+        self.assertIn("const HEAD_POINT", self.html)
+        frame_block = re.search(
+            r"const FRAME_POINTS = \[(.*?)\];", self.html, re.S
+        )
+        self.assertIsNotNone(frame_block)
+        frame_points = [
+            (kind, int(lx), int(ly))
+            for lx, ly, kind in re.findall(
+                r"\{\s*lx:\s*(-?\d+)\s*,\s*ly:\s*(-?\d+)\s*,\s*kind:\s*'([^']+)'\s*\}",
+                frame_block.group(1),
+            )
+        ]
+        self.assertGreaterEqual(len(frame_points), 6)
+        kinds = {k for k, _, _ in frame_points}
+        self.assertNotIn("head", kinds)
+        self.assertIn("bumper", kinds)
+        self.assertIn("corner", kinds)
+        self.assertIn("roll", kinds)
+        self.assertEqual(
+            sum(1 for k, _, _ in frame_points if k == "bumper"), 2
+        )
+        head = re.search(
+            r"const HEAD_POINT = \{\s*lx:\s*(-?\d+)\s*,\s*ly:\s*(-?\d+)\s*,\s*kind:\s*'head'\s*\}",
             self.html,
         )
-        got = {(kind, int(lx), int(ly)) for lx, ly, kind in points}
-        expected = {
-            ("head", 2, -40),
-            ("roof", -4, -34),
-            ("roof", -24, -30),
-            ("bumper", 54, -10),
-            ("bumper", -54, -12),
-        }
-        self.assertTrue(expected.issubset(got), got)
-        self.assertIn("const BODY_POINTS", self.html)
-        depth = self._const_number("CRASH_DEPTH")
-        self.assertGreaterEqual(depth, 2.0)
-        self.assertLessEqual(depth, 3.0)
-        self.assertEqual(self._const_number("HARD_LANDING_SPEED"), 700)
-        self.assertAlmostEqual(self._const_number("HARD_LANDING_WINDOW"), 0.12, places=3)
+        self.assertIsNotNone(head)
+        head_ly = int(head.group(2))
+        # Голова — самая высокая точка кузова в нормальном положении.
+        self.assertLess(head_ly, min(ly for _, _, ly in frame_points))
+        # Ни одна точка каркаса не является головой.
+        self.assertNotIn("'head'", frame_block.group(1))
+        self.assertNotIn("BODY_POINTS", self.html)
+        self.assertNotIn("HARD_LANDING_SPEED", self.html)
+        self.assertNotIn("HARD_LANDING_WINDOW", self.html)
+        head_depth = self._const_number("HEAD_CRASH_DEPTH")
+        self.assertGreaterEqual(head_depth, 1.5)
+        self.assertLessEqual(head_depth, 3.5)
+        iters = self._const_number("FRAME_CONTACT_ITERS")
+        self.assertGreaterEqual(iters, 2)
+        self.assertLessEqual(iters, 4)
+        for const in (
+            "FRAME_RESTITUTION",
+            "FRAME_FRICTION",
+            "FRAME_CONTACT_SLOP",
+        ):
+            self.assertGreaterEqual(self._const_number(const), 0)
+        # Физический контакт каркаса вызывается из шага физики и решает
+        # нормальный импульс, трение, отскок и позиционную коррекцию с инерцией.
+        start = self.html.index("function physics(dt)")
+        end = self.html.index("/* ======================= столкновения", start)
+        physics_block = self.html[start:end]
+        self.assertIn("resolveFrameContacts(dt)", physics_block)
+        fn = re.search(
+            r"function resolveFrameContacts\(dt\)\{(.*?)\n  \}", self.html, re.S
+        )
+        self.assertIsNotNone(fn)
+        body = fn.group(1)
+        for marker in (
+            "FRAME_POINTS",
+            "FRAME_CONTACT_ITERS",
+            "terrainY",
+            "terrainSlope",
+            "CAR_INERTIA",
+            "FRAME_RESTITUTION",
+            "FRAME_FRICTION",
+            "FRAME_CONTACT_SLOP",
+            "car.vx",
+            "car.vy",
+            "car.av",
+        ):
+            self.assertIn(marker, body, marker)
+        self.assertRegex(body, r"for \(let iter = 0; iter < FRAME_CONTACT_ITERS; iter\+\+\)")
+        self.assertNotIn("doCrash", body)
+        self.assertNotIn("crashFromContact", body)
+        # Колёсная подвеска и контакт шин остаются в physics.
+        self.assertIn("tune.suspK", physics_block)
+        self.assertIn("w.grounded = true", physics_block)
+
+    def test_check_crash_only_by_head_and_fuel_is_separate(self) -> None:
         check_start = self.html.index("function checkCrash()")
         check_end = self.html.index("function crashFromContact", check_start)
         check_block = self.html[check_start:check_end]
-        self.assertIn("BODY_POINTS", check_block)
-        self.assertIn("CRASH_DEPTH", check_block)
+        self.assertIn("HEAD_POINT", check_block)
+        self.assertIn("HEAD_CRASH_DEPTH", check_block)
         self.assertIn("crashFromContact(", check_block)
+        self.assertNotIn("FRAME_POINTS", check_block)
         start = self.html.index("function crashFromContact(")
         end = self.html.index("function updateBestsForDistance", start)
         block = self.html[start:end]
-        self.assertIn("Переворот", block)
-        self.assertIn("Кузов задел землю", block)
-        self.assertIn("Жёсткое приземление", block)
+        self.assertIn("Удар головой", block)
+        self.assertNotIn("Жёсткое приземление", block)
+        self.assertNotIn("Кузов задел землю", block)
+        self.assertNotIn("Переворот", block)
+        self.assertNotIn("HARD_LANDING", block)
+        self.assertNotIn("point.kind === 'head' || point.kind === 'roof'", block)
+        self.assertNotIn("crashFromContact", self.html[self.html.index("function resolveFrameContacts"):self.html.index("/* ======================= столкновения")])
+        # Пустой бак по-прежнему отдельная причина завершения заезда.
         self.assertIn("Бензин закончился", self.html)
-        # Наклон причины считается относительно склона, а не в мировых координатах.
-        self.assertIn("terrainSlope", block)
-        self.assertIn("Math.sin(car.a - slopeA)", block)
-        self.assertRegex(block, r"rel\s*>\s*0\.8")
-        # «Жёсткое приземление» — только крыша/голова, vn>700 и первые 0,12 с.
-        self.assertRegex(
-            block, r"point\.kind === 'head' \|\| point\.kind === 'roof'"
-        )
-        self.assertRegex(block, r"vn\s*>\s*HARD_LANDING_SPEED")
-        self.assertRegex(block, r"sinceLanding\s*<=\s*HARD_LANDING_WINDOW")
-        self.assertNotRegex(self.html, r"speed\s*>\s*900\s*&&\s*car\.vy\s*>\s*300")
-        # Старая проверка одной точкой головы убрана из updateGame.
         update_start = self.html.index("function updateGame(dt)")
         update_end = self.html.index("const ui = {", update_start)
         update_block = self.html[update_start:update_end]
         self.assertIn("checkCrash()", update_block)
+        self.assertIn("fuel <= 0", update_block)
         self.assertNotIn("headPoint()", update_block)
+        # Чекпоинт/вторая попытка используют новый список точек каркаса.
+        self.assertNotIn("BODY_POINTS", self.html)
+        revive_start = self.html.index("function safeReviveSpot(cx)")
+        revive_end = self.html.index("function findReviveX", revive_start)
+        revive_block = self.html[revive_start:revive_end]
+        self.assertIn("FRAME_POINTS", revive_block)
+        self.assertIn("HEAD_POINT", revive_block)
 
-    def test_readme_documents_honest_crash_rules(self) -> None:
+    def test_cars_are_open_top_with_visible_driver_head(self) -> None:
+        # Все три машины рисуются открытыми: водитель не обрезается окном,
+        # а дуги каркаса рисуются до водителя и не закрывают голову.
+        draw_start = self.html.index("function drawCar(){")
+        draw_end = self.html.index("function draw(){", draw_start)
+        draw_car = self.html[draw_start:draw_end]
+        self.assertIn("drawOpenFrame()", draw_car)
+        self.assertIn("drawDriver()", draw_car)
+        self.assertNotIn("windowPath();", draw_car)
+        self.assertNotIn("ctx.clip();", draw_car)
+        self.assertNotIn("activeCar.style === 'buggy'", draw_car)
+        driver_start = self.html.index("function drawDriver(){")
+        driver_end = self.html.index("function drawCar(){", driver_start)
+        driver_block = self.html[driver_start:driver_end]
+        self.assertIn("HELMET_R", driver_block)
+        self.assertIn("seatY", driver_block)
+        frame_fn = self.html.index("function drawOpenFrame(){")
+        self.assertLess(frame_fn, self.html.index("function drawCar(){"))
+        self.assertIn("drawBodyPickup", self.html)
+        self.assertIn("drawBodyTruck", self.html)
+        self.assertIn("drawBodyBuggy", self.html)
+        self.assertNotIn("drawBodyPickup(col){", self.html.replace("function drawBodyPickup(col){", ""))
+        # В нынешних кузовах нет закрашенного окна кабины поверх водителя.
+        self.assertNotIn("// окно кабины", self.html)
+        self.assertNotIn("// окно", self.html)
+        self.assertIn("HELMET_R", self.html)
+
+    def test_readme_documents_head_only_crash_and_frame_contact(self) -> None:
         text = self.readme.lower()
-        self.assertIn("жёсткое приземление", text)
-        self.assertIn("крыш", text)
         self.assertIn("голов", text)
+        self.assertIn("каркас", text)
         self.assertIn("бампер", text)
-        self.assertIn("склон", text)
+        self.assertIn("скольз", text)
+        self.assertIn("открыт", text)
+        self.assertNotIn("жёсткое приземление", text)
+        self.assertNotIn("кузов задел землю", text)
 
     def test_air_coin_arcs_use_existing_rng(self) -> None:
         start = self.html.index("function ensureSpawns")

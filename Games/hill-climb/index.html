@@ -836,6 +836,7 @@
   const W_MASS    = 0.34;
   const W_INERTIA = 0.5*W_MASS*WHEEL_R*WHEEL_R;   // диск
   const SUSP_L    = 24;
+  const HELMET_R  = 8;      // радиус шлема водителя, px
   const SUSP_K    = 175;
   const SUSP_C_COMP = 10.5; // сжатие
   const SUSP_C_REB  = 14.5; // отбой (жёстче сжатия)
@@ -983,7 +984,7 @@
       desc:'Полный привод · 2 места · бак 100',
       note:'Универсальная машина: ровный разгон, цепкие шины и предсказуемая подвеска.',
       engine:1.00, mu:1.00, susp:1.00, brake:1.00, air:1.00, suspDamp:1.00,
-      seatX:8, seatY:-12,
+      seatX:6, seatY:-13,
       colors:{top:'#ff8455', mid:'#ef4f30', low:'#a82a15', stroke:'#7d1c0e', accent:'#4a4f5a'}
     },
     {
@@ -991,7 +992,7 @@
       desc:'Лёгкая рама · отличный воздух · бак 100',
       note:'Быстрее в воздухе и легче крутится, но шины чуть слабее цепляются за грунт.',
       engine:1.04, mu:1.04, susp:1.16, brake:0.94, air:1.28, suspDamp:1.05,
-      seatX:-3, seatY:-13,
+      seatX:-1, seatY:-13,
       colors:{top:'#ffe17a', mid:'#f0ad2f', low:'#a9660c', stroke:'#77440a', accent:'#343a45'}
     },
     {
@@ -999,7 +1000,7 @@
       desc:'Тяжёлый · высокий момент · бак 100',
       note:'Мощный мотор и сильный задний ход. В воздухе разворачивается медленнее из-за веса.',
       engine:1.30, mu:1.14, susp:0.94, brake:1.32, air:0.80, suspDamp:1.12,
-      seatX:5, seatY:-14,
+      seatX:5, seatY:-13,
       colors:{top:'#6fa8cf', mid:'#3d78a3', low:'#1f4a68', stroke:'#16364c', accent:'#39404a'}
     }
   ];
@@ -2015,59 +2016,133 @@
       w.contactY = w.y + ny*WHEEL_R;
       w.spin += w.w*dt;
     }
+
+    // Контакт каркаса с рельефом: кузов не проваливается сквозь землю,
+    // может лежать и скользить на бампере/дугах/крыше без аварии.
+    resolveFrameContacts(dt);
+  }
+
+  /* ======================= физика контакта каркаса ======================= */
+  const FRAME_POINTS = [
+    { lx:-64, ly:  8, kind:'bumper' },
+    { lx: 64, ly:  8, kind:'bumper' },
+    { lx:-48, ly: 13, kind:'corner' },
+    { lx: 46, ly: 13, kind:'corner' },
+    { lx:-52, ly:-11, kind:'body' },
+    { lx: 42, ly: -9, kind:'body' },
+    { lx:-32, ly:-33, kind:'roll' },
+    { lx: 36, ly:-27, kind:'roll' }
+  ];
+  const HEAD_POINT = { lx:6, ly:-35, kind:'head' };
+  const HEAD_CRASH_DEPTH = 2.5;     // порог контакта головы с рельефом, px
+  const FRAME_CONTACT_ITERS = 3;    // итераций решателя контактов за шаг
+  const FRAME_RESTITUTION = 0.12;   // небольшой отскок каркаса
+  const FRAME_FRICTION = 0.38;      // трение/скольжение каркаса о грунт
+  const FRAME_CONTACT_SLOP = 0.03;  // зазор покоя, px
+  let frameEventCd = 0;
+  function resolveFrameContacts(dt){
+    frameEventCd = Math.max(0, frameEventCd - dt);
+    const e = FRAME_RESTITUTION;
+    const mu = FRAME_FRICTION * (activeMap.grip || 1);
+    for (let iter = 0; iter < FRAME_CONTACT_ITERS; iter++){
+      for (const p of FRAME_POINTS){
+        const c = Math.cos(car.a), s = Math.sin(car.a);
+        const px = car.x + c*p.lx - s*p.ly;
+        const py = car.y + s*p.lx + c*p.ly;
+        const gy = terrainY(px);
+        const slope = terrainSlope(px);
+        const inv = 1/Math.hypot(1, slope);
+        const nx = slope*inv, ny = -inv;
+        const depth = (py - gy)*inv;
+        if (depth <= 0) continue;
+
+        const rx = px - car.x, ry = py - car.y;
+        const cr = rx*ny - ry*nx;
+        const invMassN = 1 + cr*cr/CAR_INERTIA;
+        const pvx0 = car.vx - car.av*ry;
+        const pvy0 = car.vy + car.av*rx;
+        const vn = pvx0*nx + pvy0*ny;
+        let jn = 0;
+        if (vn < 0){
+          const rest = -vn > 70 ? e : 0;
+          jn = -(1 + rest)*vn / invMassN;
+          car.vx += nx*jn;
+          car.vy += ny*jn;
+          car.av += cr*jn/CAR_INERTIA;
+
+          // кулоновское трение по касательной к склону
+          const pvx = car.vx - car.av*ry;
+          const pvy = car.vy + car.av*rx;
+          const tx = -ny, ty = nx;
+          const vt = pvx*tx + pvy*ty;
+          const ct = rx*ty - ry*tx;
+          const invMassT = 1 + ct*ct/CAR_INERTIA;
+          let jt = -vt / invMassT;
+          const maxF = mu*jn;
+          if (jt >  maxF) jt =  maxF;
+          if (jt < -maxF) jt = -maxF;
+          car.vx += tx*jt;
+          car.vy += ty*jt;
+          car.av += ct*jt/CAR_INERTIA;
+        }
+
+        // позиционная коррекция с учётом плеча и инерции кузова
+        if (depth > FRAME_CONTACT_SLOP){
+          const target = depth - FRAME_CONTACT_SLOP;
+          const corr = target / invMassN;
+          car.x += nx*corr;
+          car.y += ny*corr;
+          car.av += cr*corr/CAR_INERTIA;
+        }
+
+        if (state === 'play' && frameEventCd <= 0){
+          const impact = -vn;
+          if (impact > 230 || Math.abs(car.vx) > 170 && depth > 1){
+            frameEventCd = impact > 420 ? 0.12 : 0.06;
+            spawnFrameDust(px, py, nx, ny, impact);
+            if (impact > 480) landingSound(impact*0.8, surfaceAt(px));
+          }
+        }
+      }
+    }
   }
 
   /* ======================= столкновения и сбор ======================= */
-  // Точки контакта кузова в локальных координатах: голова, крыша и бамперы.
-  const BODY_POINTS = [
-    { lx:2, ly:-40, kind:'head' },
-    { lx:-4, ly:-34, kind:'roof' },
-    { lx:-24, ly:-30, kind:'roof' },
-    { lx:54, ly:-10, kind:'bumper' },
-    { lx:-54, ly:-12, kind:'bumper' }
-  ];
-  const CRASH_DEPTH = 2.5;          // контакт глубже этого с рельефом — авария, px
-  const HARD_LANDING_SPEED = 700;   // нормальная скорость входа в грунт, px/s
-  const HARD_LANDING_WINDOW = 0.12; // окно после касания колёс, с
+  // Авария — только когда шлем водителя касается рельефа. Точки каркаса
+  // (бамперы, углы кузова, дуги) физически сталкиваются с землёй в physics().
   const _bodyPoint = { x:0, y:0 };
+  const _localPoint = { lx:0, ly:0 };
+  function localPoint(p, out){
+    if (p.kind === 'head'){
+      out.lx = activeCar.seatX;
+      out.ly = activeCar.seatY - 14 - HELMET_R;
+    } else {
+      out.lx = p.lx;
+      out.ly = p.ly;
+    }
+    return out;
+  }
   function bodyPoint(p, out){
+    const lp = localPoint(p, _localPoint);
     const c = Math.cos(car.a), s = Math.sin(car.a);
-    out.x = car.x + c*p.lx - s*p.ly;
-    out.y = car.y + s*p.lx + c*p.ly;
+    out.x = car.x + c*lp.lx - s*lp.ly;
+    out.y = car.y + s*lp.lx + c*lp.ly;
     return out;
   }
   function checkCrash(){
-    for (const p of BODY_POINTS){
-      bodyPoint(p, _bodyPoint);
-      const depth = _bodyPoint.y - terrainY(_bodyPoint.x);
-      if (depth > CRASH_DEPTH){
-        crashFromContact(p, _bodyPoint.x, _bodyPoint.y);
-        return true;
-      }
+    bodyPoint(HEAD_POINT, _bodyPoint);
+    const depth = _bodyPoint.y - terrainY(_bodyPoint.x);
+    if (depth > HEAD_CRASH_DEPTH){
+      crashFromContact(HEAD_POINT, _bodyPoint.x, _bodyPoint.y);
+      return true;
     }
     return false;
   }
   function crashFromContact(point, px, py){
-    const slope = terrainSlope(px);
-    const slopeA = Math.atan(slope);
-    const rel = Math.abs(Math.atan2(Math.sin(car.a - slopeA), Math.cos(car.a - slopeA)));
-    const inv = 1/Math.hypot(1, slope);
-    const nx = slope*inv, ny = -inv;
-    const rx = px - car.x, ry = py - car.y;
-    const pvx = car.vx - car.av*ry;
-    const pvy = car.vy + car.av*rx;
-    const vn = -(pvx*nx + pvy*ny);   // положительная — скорость входа в грунт по нормали
-    const onGround = wheels[0].grounded || wheels[1].grounded;
-    const sinceLanding = time - landingAt;
-    const hardLanding = (point.kind === 'head' || point.kind === 'roof') &&
-      vn > HARD_LANDING_SPEED && (!onGround || sinceLanding <= HARD_LANDING_WINDOW);
-    if (hardLanding){
-      doCrash('Жёсткое приземление', 'На жёстком приземлении встречай землю колёсами: выравнивай кузов в полёте.');
-    } else if (rel > 0.8){
-      doCrash('Переворот', 'В полёте выравнивай машину: газ поднимает нос, задний ход опускает.');
-    } else {
-      doCrash('Кузов задел землю', 'Не задирай нос на гребнях — отпускай газ чуть раньше.');
-    }
+    doCrash(
+      'Удар головой',
+      'Береги шлем: газ поднимает нос, задний ход опускает — выравнивай машину в полёте и не кувыркайся через голову.'
+    );
   }
   function updateBestsForDistance(dm){
     dm = Math.max(0, Math.floor(+dm || 0));
@@ -2222,9 +2297,10 @@
     if (Math.abs(a) > 0.55) return false;
     const c = Math.cos(a), s = Math.sin(a);
     const baseY = terrainY(cx) - (WHEEL_R + tune.suspL - 6)*c - 2;
-    for (const p of BODY_POINTS){
-      const px = cx + c*p.lx - s*p.ly;
-      const py = baseY + s*p.lx + c*p.ly;
+    for (const p of FRAME_POINTS.concat([HEAD_POINT])){
+      const lp = localPoint(p, _localPoint);
+      const px = cx + c*lp.lx - s*lp.ly;
+      const py = baseY + s*lp.lx + c*lp.ly;
       if (py - terrainY(px) > 0) return false;
     }
     return true;
@@ -3056,29 +3132,16 @@
     ctx.moveTo(-62, 4);
     ctx.quadraticCurveTo(-66, 4, -66, -4);
     ctx.quadraticCurveTo(-66, -12, -56, -12);
-    ctx.lineTo(-27, -12);
-    ctx.lineTo(-21, -31);
-    ctx.quadraticCurveTo(-17, -38, -7, -38);
-    ctx.lineTo(11, -38);
-    ctx.quadraticCurveTo(22, -38, 26, -28);
-    ctx.lineTo(33, -12);
-    ctx.lineTo(56, -12);
-    ctx.quadraticCurveTo(67, -12, 67, -2);
+    ctx.lineTo(-28, -12);
+    ctx.quadraticCurveTo(-22, -14, -15, -14);
+    ctx.lineTo(23, -14);
+    ctx.quadraticCurveTo(30, -14, 34, -11);
+    ctx.lineTo(56, -10);
+    ctx.quadraticCurveTo(67, -10, 67, -2);
     ctx.lineTo(67, 5);
     ctx.quadraticCurveTo(67, 13, 58, 13);
     ctx.lineTo(-52, 13);
     ctx.quadraticCurveTo(-62, 13, -62, 4);
-    ctx.closePath();
-  }
-
-  function windowPath(){
-    ctx.beginPath();
-    ctx.moveTo(-17, -13);
-    ctx.lineTo(-13, -29);
-    ctx.quadraticCurveTo(-11, -33, -5, -33);
-    ctx.lineTo(9, -33);
-    ctx.quadraticCurveTo(16, -33, 19, -27);
-    ctx.lineTo(24, -13);
     ctx.closePath();
   }
 
@@ -3092,13 +3155,55 @@
     });
   }
 
-  function drawBody(){ 
+  function drawBody(){
     if (activeCar.style === 'buggy') drawBodyBuggy(activeCar.colors);
     else if (activeCar.style === 'truck') drawBodyTruck(activeCar.colors);
     else drawBodyPickup(activeCar.colors);
   }
 
+  // Открытый каркас: задняя дуга за сиденьем и передняя стойка.
+  // Дуги стоят по бокам от головы водителя и не перекрывают шлем.
+  function drawOpenFrame(){
+    const col = activeCar.colors;
+    const steel = activeCar.style === 'buggy' ? '#343a45'
+      : (activeCar.style === 'truck' ? '#2e4354' : col.stroke);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = steel;
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(-36, -12); ctx.lineTo(-32, -33);
+    ctx.moveTo(40, -10);  ctx.lineTo(36, -27);
+    ctx.moveTo(-39, -33); ctx.lineTo(-26, -33);
+    ctx.moveTo(30, -27);  ctx.lineTo(43, -27);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(24,30,40,.68)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-32, -33); ctx.lineTo(-25, -12);
+    ctx.moveTo(36, -27);  ctx.lineTo(31, -12);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.30)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-35.2, -13); ctx.lineTo(-32.4, -31);
+    ctx.moveTo(40.4, -12);  ctx.lineTo(37.2, -25);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawBodyPickup(col){
+    // открытый пикап: невысокий борт и кабина без крыши
+    ctx.fillStyle = col.low;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-64, -22, 34, 12, 3);
+    else ctx.rect(-64, -22, 34, 12);
+    ctx.fill();
+    ctx.strokeStyle = col.stroke; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.16)';
+    ctx.fillRect(-60, -20, 26, 2.2);
+
     // выхлопная труба
     ctx.fillStyle = '#6b7280';
     ctx.fillRect(-72, -5, 10, 7);
@@ -3123,37 +3228,29 @@
       return sg;
     });
     ctx.fillRect(-80, -2, 160, 24);
-
-    // блик
     ctx.fillStyle = 'rgba(255,255,255,.22)';
-    ctx.beginPath();
-    ctx.ellipse(-30, -9, 26, 4, -0.06, 0, Math.PI*2);
-    ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-38, -8, 20, 3, -0.04, 0, Math.PI*2); ctx.fill();
     ctx.restore();
 
-    // окно кабины
-    windowPath();
-    ctx.fillStyle = cachedGrad('windowPickup', () => {
-      const wg = ctx.createLinearGradient(0, -34, 0, -12);
-      wg.addColorStop(0,'#d8f4ff');
-      wg.addColorStop(1,'#6bb6d6');
-      return wg;
-    });
+    // тёмный проём открытой кабины и сиденье
+    ctx.fillStyle = '#2b3038';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-16, -18, 28, 8, 3);
+    else ctx.rect(-16, -18, 28, 8);
     ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = col.stroke;
-    ctx.stroke();
-
-    // стойка
-    ctx.strokeStyle = col.stroke;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath(); ctx.moveTo(3, -33); ctx.lineTo(5, -13); ctx.stroke();
+    ctx.fillStyle = 'rgba(12,16,22,.55)';
+    ctx.beginPath(); ctx.ellipse(2, -13, 20, 4, 0, 0, Math.PI*2); ctx.fill();
+    // рулевая колонка
+    ctx.strokeStyle = '#343a45'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(22, -13); ctx.lineTo(28, -19); ctx.stroke();
+    ctx.fillStyle = '#222832';
+    ctx.beginPath(); ctx.arc(29, -20, 3.4, 0, Math.PI*2); ctx.fill();
 
     // фара и задний фонарь
     ctx.beginPath(); ctx.arc(60, -4, 4.4, 0, Math.PI*2);
     ctx.fillStyle = '#fff2a8'; ctx.fill();
     ctx.strokeStyle = '#b98b1a'; ctx.lineWidth = 1.4; ctx.stroke();
-    ctx.beginPath(); ctx.arc(-61, -5, 3.4, 0, Math.PI*2);
+    ctx.beginPath(); ctx.arc(-62, -4, 3.4, 0, Math.PI*2);
     ctx.fillStyle = '#ff5b4a'; ctx.fill();
 
     // бампер
@@ -3163,23 +3260,23 @@
   }
 
   function drawBodyTruck(col){
-    // высокий кузов-фургон сзади
+    // открытый тягач: задняя платформа с оборудованием и кабина без крыши
     ctx.fillStyle = col.low;
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(-67, -43, 43, 33, 4);
-    else ctx.rect(-67, -43, 43, 33);
+    if (ctx.roundRect) ctx.roundRect(-66, -24, 36, 14, 4);
+    else ctx.rect(-66, -24, 36, 14);
     ctx.fill();
     ctx.strokeStyle = col.stroke; ctx.lineWidth = 2.2; ctx.stroke();
     ctx.strokeStyle = 'rgba(255,255,255,.18)';
     ctx.lineWidth = 1.6;
     for (let i=0;i<3;i++){
-      ctx.beginPath(); ctx.moveTo(-61 + i*12, -40); ctx.lineTo(-61 + i*12, -13); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-61 + i*11, -21); ctx.lineTo(-61 + i*11, -12); ctx.stroke();
     }
     // выхлопная труба за кабиной
     ctx.fillStyle = '#6b7280';
-    ctx.fillRect(-28, -58, 5, 46);
+    ctx.fillRect(-30, -40, 5, 28);
     ctx.fillStyle = '#3d424c';
-    ctx.fillRect(-30, -62, 9, 5);
+    ctx.fillRect(-32, -44, 9, 5);
 
     pickupBodyPath();
     ctx.fillStyle = bodyGradient(col);
@@ -3199,26 +3296,27 @@
     });
     ctx.fillRect(-80, -2, 160, 24);
     ctx.fillStyle = 'rgba(255,255,255,.18)';
-    ctx.beginPath(); ctx.ellipse(30, -9, 23, 4, -0.05, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(38, -8, 18, 3, -0.04, 0, Math.PI*2); ctx.fill();
     ctx.restore();
 
-    // окно
-    windowPath();
-    ctx.fillStyle = cachedGrad('windowTruck', () => {
-      const wg = ctx.createLinearGradient(0, -34, 0, -12);
-      wg.addColorStop(0,'#e5f7ff');
-      wg.addColorStop(1,'#6bb6d6');
-      return wg;
-    });
+    // открытая кабина: сиденье и руль
+    ctx.fillStyle = '#2b3038';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-16, -18, 28, 8, 3);
+    else ctx.rect(-16, -18, 28, 8);
     ctx.fill();
-    ctx.lineWidth = 2.2; ctx.strokeStyle = col.stroke; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(3, -33); ctx.lineTo(5, -13); ctx.stroke();
+    ctx.fillStyle = 'rgba(12,16,22,.55)';
+    ctx.beginPath(); ctx.ellipse(2, -13, 20, 4, 0, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#343a45'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(22, -13); ctx.lineTo(28, -19); ctx.stroke();
+    ctx.fillStyle = '#222832';
+    ctx.beginPath(); ctx.arc(29, -20, 3.6, 0, Math.PI*2); ctx.fill();
 
     // фара, задний фонарь, бампер
     ctx.beginPath(); ctx.arc(60, -4, 4.6, 0, Math.PI*2);
     ctx.fillStyle = '#fff2a8'; ctx.fill();
     ctx.strokeStyle = '#b98b1a'; ctx.lineWidth = 1.4; ctx.stroke();
-    ctx.beginPath(); ctx.arc(-64, -33, 3.2, 0, Math.PI*2);
+    ctx.beginPath(); ctx.arc(-64, -23, 3.2, 0, Math.PI*2);
     ctx.fillStyle = '#ff5b4a'; ctx.fill();
     ctx.fillStyle = col.accent;
     ctx.fillRect(58, 4, 13, 7);
@@ -3226,14 +3324,14 @@
   }
 
   function drawBodyBuggy(col){
-    // нижняя рама
+    // нижняя рама багги — открытая, без верхней перекладины над водителем
     ctx.beginPath();
     ctx.moveTo(-58, 8);
     ctx.quadraticCurveTo(-64, 8, -64, 0);
     ctx.lineTo(-58, -8);
     ctx.lineTo(-32, -10);
-    ctx.lineTo(-18, -18);
-    ctx.lineTo(30, -18);
+    ctx.lineTo(-18, -16);
+    ctx.lineTo(30, -16);
     ctx.lineTo(44, -10);
     ctx.lineTo(62, -8);
     ctx.quadraticCurveTo(68, -8, 68, 0);
@@ -3249,50 +3347,40 @@
     // мотор сзади
     ctx.fillStyle = '#4c525d';
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(-60, -26, 25, 17, 3);
-    else ctx.rect(-60, -26, 25, 17);
+    if (ctx.roundRect) ctx.roundRect(-61, -25, 27, 16, 3);
+    else ctx.rect(-61, -25, 27, 16);
     ctx.fill();
     ctx.strokeStyle = '#2f343d'; ctx.lineWidth = 1.6; ctx.stroke();
     ctx.strokeStyle = '#7d8490'; ctx.lineWidth = 1.4;
     for (let i=0;i<3;i++){
-      ctx.beginPath(); ctx.moveTo(-57 + i*7, -25); ctx.lineTo(-57 + i*7, -11); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-57 + i*7, -24); ctx.lineTo(-57 + i*7, -11); ctx.stroke();
     }
 
     // сиденье
     ctx.fillStyle = '#2b3038';
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(-13, -26, 19, 9, 3);
-    else ctx.rect(-13, -26, 19, 9);
+    if (ctx.roundRect) ctx.roundRect(-14, -19, 20, 8, 3);
+    else ctx.rect(-14, -19, 20, 8);
     ctx.fill();
 
-    // дуга безопасности
-    ctx.strokeStyle = '#343a45';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-24, -14); ctx.lineTo(-13, -43);
-    ctx.lineTo(19, -43); ctx.lineTo(33, -15);
-    ctx.moveTo(-13, -43); ctx.lineTo(-1, -15);
-    ctx.moveTo(19, -43); ctx.lineTo(21, -15);
-    ctx.stroke();
-    ctx.strokeStyle = '#59606d'; ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(-24, -14); ctx.lineTo(-13, -43);
-    ctx.lineTo(19, -43); ctx.lineTo(33, -15);
-    ctx.stroke();
-
     // номер на борту
-    ctx.beginPath(); ctx.arc(40, -1, 7, 0, Math.PI*2);
+    ctx.beginPath(); ctx.arc(46, -1, 7, 0, Math.PI*2);
     ctx.fillStyle = '#f5f0df'; ctx.fill();
     ctx.strokeStyle = col.stroke; ctx.lineWidth = 1.4; ctx.stroke();
     ctx.fillStyle = col.stroke;
     ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('7', 40, 2.5);
+    ctx.fillText('7', 46, 2.5);
+
+    // руль
+    ctx.strokeStyle = '#343a45'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(22, -13); ctx.lineTo(28, -19); ctx.stroke();
+    ctx.fillStyle = '#222832';
+    ctx.beginPath(); ctx.arc(29, -20, 3.4, 0, Math.PI*2); ctx.fill();
 
     // фара/задний фонарь/бампер
     ctx.beginPath(); ctx.arc(61, -4, 4, 0, Math.PI*2);
     ctx.fillStyle = '#fff2a8'; ctx.fill();
-    ctx.beginPath(); ctx.arc(-61, -4, 3.2, 0, Math.PI*2);
+    ctx.beginPath(); ctx.arc(-62, -4, 3.2, 0, Math.PI*2);
     ctx.fillStyle = '#ff5b4a'; ctx.fill();
     ctx.fillStyle = col.accent;
     ctx.fillRect(60, 5, 10, 6);
@@ -3333,16 +3421,18 @@
 
     // голова: шея и шлем
     ctx.save();
-    ctx.translate(sx + b.lean*7, sy - 11 + h.bob*15);
+    ctx.translate(sx + b.lean*7, sy - 14 + h.bob*15);
     ctx.rotate(h.lean*0.55 + h.tilt*0.5);
     ctx.fillStyle = '#d99a4e';
     ctx.fillRect(-2.2, 4.5, 4.4, 4.5);
     ctx.fillStyle = '#ffd166';
-    ctx.beginPath(); ctx.arc(0, 0, 7.4, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, HELMET_R, 0, Math.PI*2); ctx.fill();
     ctx.fillStyle = '#2b3444';
-    ctx.beginPath(); ctx.arc(0, 0, 7.4, -0.15, 1.05); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, HELMET_R, -0.15, 1.05); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#e9b45c';
-    ctx.beginPath(); ctx.arc(0, -3, 4.2, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -3, 4.6, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#8a5a17';
+    ctx.beginPath(); ctx.arc(1.5, -2.6, 1.5, 0, Math.PI*2); ctx.fill();
     ctx.restore();
   }
 
@@ -3391,18 +3481,9 @@
     ctx.translate(car.x, car.y);
     ctx.rotate(car.a);
     drawBody();
-
-    if (activeCar.style === 'buggy'){
-      // открытая кабина: водитель поверх рамы
-      drawDriver();
-    } else {
-      // водитель — отдельно, внутри проёма окна
-      ctx.save();
-      windowPath();
-      ctx.clip();
-      drawDriver();
-      ctx.restore();
-    }
+    drawOpenFrame();
+    // все машины открытые: водитель и шлем видны поверх кузова и каркаса
+    drawDriver();
 
     // колёсные арки
     ctx.fillStyle = 'rgba(20,25,35,.22)';
@@ -3837,6 +3918,34 @@
         r: rand(2.5,6.5), color: col,
         g: surface === 'snow' ? 70 : (surface === 'regolith' ? 50 : 210), kind:'dust'
       });
+    }
+  }
+
+  function spawnFrameDust(px, py, nx, ny, impact){
+    const surface = surfaceAt(px);
+    const th = activeMap.theme;
+    const col = th.dust || (surface === 'snow' ? '236,246,255' : '176,142,96');
+    const n = impact > 420 ? 6 : 3;
+    for (let i=0;i<n;i++){
+      pushParticle({
+        x: px + rand(-7,7), y: py + rand(-2,2),
+        vx: car.vx*0.22 + nx*rand(18,95) + rand(-70,70),
+        vy: car.vy*0.16 + ny*rand(22,110) + rand(-55,18),
+        life: rand(0.32,0.62), max: 0.62,
+        r: rand(2,5.4), color: col,
+        g: surface === 'snow' ? 65 : (surface === 'regolith' ? 45 : 190),
+        kind:'dust'
+      });
+    }
+    if (impact > 380){
+      for (let i=0;i<4;i++){
+        const a = rand(0,Math.PI*2), sp = rand(35,120);
+        pushParticle({
+          x:px, y:py, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp - 40,
+          life: rand(0.2,0.38), max: 0.38, r: rand(1.2,2.6),
+          color:'255,214,120', g:260, kind:'spark'
+        });
+      }
     }
   }
 
